@@ -5,7 +5,7 @@ import zipfile
 from pathlib import Path
 
 from . import filename
-from ._parallel import default_workers
+from ._parallel import workers
 from .build import build, native_package
 from .downloader import manifest, sdk_hash, verify_downloader
 from .integrity import audit as audit_environment
@@ -138,14 +138,20 @@ def main() -> None:
     for command in (capture, scan):
         command.add_argument(
             "--jobs",
-            type=int,
-            default=default_workers(),
-            help="File hashing threads (1-32, default %(default)s)",
+            type=workers,
+            default="auto",
+            metavar="auto|N",
+            help="File hashing threads (auto or 1-32)",
         )
+    capture.add_argument(
+        "--resume",
+        action="store_true",
+        help="Continue a trusted interrupted inventory from OUTPUT.partial",
+    )
     args = parser.parse_args()
     try:
         if args.action == "snapshot":
-            print(snapshot(args.venv, args.output, args.jobs))
+            print(snapshot(args.venv, args.output, args.jobs, resume=args.resume))
         elif args.action == "audit":
             count = audit_environment(args.venv, args.baseline, args.sha256, args.jobs)
             print(f"Verified {count} paths against the approved baseline.")

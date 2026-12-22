@@ -22,7 +22,7 @@ The table reports median elapsed seconds for the threaded prototype. Each of thr
 
 These are single-machine measurements under variable load. One eight-worker run with the GIL forced on in the free-threaded build took 27.62 seconds. The final implementation also rechecks pathname metadata after each read for Windows compatibility. Re-measure on the actual device before changing the default.
 
-[Hashlib](https://docs.python.org/3/library/hashlib.html) can release the GIL while hashing larger buffers. [ThreadPoolExecutor](https://docs.python.org/3.9/library/concurrent.futures.html#concurrent.futures.Executor.map) lets independent file reads overlap on standard Python. The implementation uses bounded batches for compatibility with Python versions before 3.14. File comparisons preserve the same sorted inventory across thread counts. We default to at most four workers and expose `--jobs`. No special Python build is required.
+[Hashlib](https://docs.python.org/3/library/hashlib.html) can release the GIL while hashing larger buffers. [ThreadPoolExecutor](https://docs.python.org/3.9/library/concurrent.futures.html#concurrent.futures.Executor.map) lets independent file reads overlap on standard Python. The implementation uses bounded batches for compatibility with Python versions before 3.14. File comparisons preserve the same sorted inventory across thread counts. The default scales with available CPUs and the GIL state. The measured machine selects four workers on the standard interpreter and eight on the free-threaded interpreter with the GIL disabled. The `--jobs` option lets users tune for storage, CPU limits and contention. No special Python build is required.
 
 ## Reference storage
 
@@ -35,7 +35,13 @@ A separate experiment used the same relative paths and values. The table shows o
 | 3.14.11 | JSON | 3,733,321 | 38 | 59 |
 | 3.14.11 | `dbm.sqlite3` | 6,279,168 | 4,315 | 184 |
 
-The 3.9 measurement isolates storage. The external CLI requires Python 3.11+. [The default dbm backend](https://docs.python.org/3/library/dbm.html) depends on the interpreter and available modules. A database may help frequent random lookups. A full integrity audit must still read the actual files. Matching modification times and lengths alone can miss replacements. The portable JSON representation is small compared with the SDK, has one digest, and can be inspected with standard tools.
+The 3.9 measurement isolates storage. The external CLI requires Python 3.11+. [The default dbm backend](https://docs.python.org/3/library/dbm.html) depends on the interpreter and available modules. A database may help frequent random lookups. A full integrity audit must still read the actual files. Matching modification times and lengths alone can miss replacements. The prototype JSON representation is small compared with the SDK, has one digest, and can be inspected with standard tools.
+
+## Interrupted scans
+
+The final implementation streams [JSON Lines](https://jsonlines.org/) in a stable traversal order. One record describes one path. The external reference contains a header and a final count. A separate checkpoint binds the root to the current machine and includes file identity and timestamp hints. Only an explicit `snapshot --resume` trusts the previously observed prefix. A full `audit` never trusts those hints. No credentials or file contents are recorded.
+
+We interrupted a four-thread snapshot after 9,369 regular file records and deliberately appended an incomplete line. Resumption hashed the remaining 9,356 files in 7.41 seconds. A new snapshot took 10.27 seconds. Both files were 3,655,775 bytes and identical. A subsequent full audit took 12.15 seconds. The storage comparison above concerns the earlier single-object format.
 
 ## Mutation test
 

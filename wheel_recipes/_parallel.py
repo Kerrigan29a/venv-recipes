@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from collections.abc import Callable, Iterable, Iterator
 from itertools import islice
 from typing import TypeVar
@@ -12,8 +13,24 @@ _U = TypeVar("_U")
 
 
 def default_workers() -> int:
-    available = getattr(os, "process_cpu_count", os.cpu_count)()
-    return min(4, available or 1)
+    available = getattr(os, "process_cpu_count", os.cpu_count)() or 1
+    affinity = getattr(os, "sched_getaffinity", None)
+    if affinity is not None:
+        try:
+            available = min(available, len(affinity(0)))
+        except OSError:
+            pass
+    gil = getattr(sys, "_is_gil_enabled", lambda: True)()
+    return max(1, min(32, (available + 1) // 2 if gil else available))
+
+
+def workers(value: str) -> int:
+    if value == "auto":
+        return default_workers()
+    count = int(value)
+    if not 1 <= count <= 32:
+        raise ValueError("Choose auto or 1 to 32 workers")
+    return count
 
 
 def ordered_map(

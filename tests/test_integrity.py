@@ -1,5 +1,6 @@
 """Verify complete disposable environments without starting their interpreters."""
 
+import json
 import os
 import subprocess
 import sys
@@ -8,6 +9,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from wheel_recipes import integrity
+from wheel_recipes._parallel import default_workers, workers
 from wheel_recipes.integrity import audit, snapshot
 from wheel_recipes.sources import digest
 
@@ -27,7 +30,7 @@ class IntegrityTests(unittest.TestCase):
         self.library = self.venv / "var" / "wheel-recipes" / "demo" / "sdk" / "lib"
         self.library.mkdir(parents=True)
         (self.library / "file").write_bytes(b"library")
-        self.baseline = self.root / "trusted.json"
+        self.baseline = self.root / "trusted.jsonl"
 
     def test_detect_added_removed_and_replaced(self) -> None:
         sha = snapshot(self.venv, self.baseline)
@@ -77,6 +80,85 @@ class IntegrityTests(unittest.TestCase):
         copy.replace(self.launcher)
         with self.assertRaisesRegex(ValueError, "changed before"):
             _hash(self.launcher, info)
+
+    def test_resume_only_trusted_complete_records(self) -> None:
+        new_file = self.package / "later.py"
+        new_file.write_bytes(b"later")
+        part = self.baseline.with_name(self.baseline.name + ".partial")
+        original = integrity._hash
+
+        def interrupt(path: Path, info: os.stat_result) -> str:
+            if path == new_file:
+                raise KeyboardInterrupt
+            return original(path, info)
+
+        with (
+            patch("wheel_recipes.integrity._hash", side_effect=interrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            snapshot(self.venv, self.baseline)
+        self.assertFalse(self.baseline.exists())
+        self.assertIn(b"bin/tool", part.read_bytes())
+        with self.assertRaisesRegex(ValueError, "baseline"):
+            audit(self.venv, part, digest(part.read_bytes()))
+        with self.assertRaisesRegex(FileExistsError, "resume"):
+            snapshot(self.venv, self.baseline)
+        with part.open("ab") as file:
+            file.write(b'["unfinished')
+        with patch("wheel_recipes.integrity._hash", wraps=original) as hashed:
+            sha = snapshot(self.venv, self.baseline, 4, resume=True)
+            self.assertNotIn(
+                self.launcher, [call.args[0] for call in hashed.call_args_list]
+            )
+            self.assertIn(new_file, [call.args[0] for call in hashed.call_args_list])
+        self.assertFalse(part.exists())
+        self.assertEqual(sha, snapshot(self.venv, self.root / "fresh.jsonl"))
+        with patch("wheel_recipes.integrity._hash", wraps=original) as hashed:
+            audit(self.venv, self.baseline, sha, 4)
+            self.assertIn(
+                self.launcher, [call.args[0] for call in hashed.call_args_list]
+            )
+
+    def test_changed_files_invalidate_checkpoint_and_partial_cannot_approve(
+        self,
+    ) -> None:
+        with (
+            patch(
+                "wheel_recipes.integrity._hash",
+                side_effect=["0" * 64, KeyboardInterrupt],
+            ),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            snapshot(self.venv, self.baseline)
+        self.launcher.write_bytes(b"replacement with a new size")
+        sha = snapshot(self.venv, self.baseline, resume=True)
+        audit(self.venv, self.baseline, sha)
+        lines = self.baseline.read_bytes().splitlines(keepends=True)
+        self.assertEqual(json.loads(lines[0]), {"wheel-recipes-inventory": 1})
+        for altered in (
+            lines[:-1],
+            [lines[0], lines[1], *lines[1:]],
+            [*lines, b"{}\n"],
+        ):
+            self.baseline.write_bytes(b"".join(altered))
+            with self.assertRaises(ValueError):
+                audit(self.venv, self.baseline, digest(self.baseline.read_bytes()))
+
+    def test_automatic_workers_use_available_cpu_and_gil(self) -> None:
+        with (
+            patch("os.process_cpu_count", return_value=12, create=True),
+            patch("os.sched_getaffinity", return_value=set(range(10)), create=True),
+        ):
+            with patch("sys._is_gil_enabled", return_value=True, create=True):
+                self.assertEqual(default_workers(), 5)
+                self.assertEqual(workers("auto"), 5)
+            with patch("sys._is_gil_enabled", return_value=False, create=True):
+                self.assertEqual(default_workers(), 10)
+        with patch("os.process_cpu_count", return_value=1, create=True):
+            self.assertEqual(default_workers(), 1)
+        self.assertEqual(workers("7"), 7)
+        with self.assertRaises(ValueError):
+            workers("0")
 
     def test_external_reference_and_independent_interpreter(self) -> None:
         with self.assertRaisesRegex(ValueError, "outside"):

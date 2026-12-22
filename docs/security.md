@@ -132,19 +132,23 @@ Use this optional check before a sensitive build or when investigating unexpecte
 
 ```bash
 "$VERIFIER_PYTHON" -I -B -m wheel_recipes snapshot \
-  --venv .venv --output approved-environment.json
+  --venv .venv --output approved-environment.jsonl
 ```
+
+The snapshot streams [JSON Lines](https://jsonlines.org/) into a private work file and publishes the completed reference only after writing its final count. Choose an output directory outside the environment on a filesystem that supports hard links. If interrupted, rerun the snapshot command with `--resume` and the same output path. Keep the adjacent `.partial` file protected. A partial file cannot serve as a completed baseline.
+
+Only resume an observation that you trust. Resumption reuses the saved prefix while paths and file metadata match. A torn last line or a mismatch restarts hashing at that point. Metadata alone cannot prove the earlier bytes are still present. After resuming, run a full audit before approving the new baseline. Discard untrusted checkpoints and start fresh under a different filename.
 
 3. Later, supply the saved digest as `APPROVED_SHA256`. Recomputing it from the candidate inventory would allow an attacker to replace both copies. Leave the environment idle during the scan.
 
 ```bash
 "$VERIFIER_PYTHON" -I -B -m wheel_recipes audit \
-  --venv .venv --baseline approved-environment.json --sha256 "$APPROVED_SHA256"
+  --venv .venv --baseline approved-environment.jsonl --sha256 "$APPROVED_SHA256"
 ```
 
-Add `--jobs 4` to either command to read independent files with four threads. The default is up to four threads, limited by available CPUs. Use `--jobs 1` for a sequential scan. Use a value from 1 to 32. The number of workers does not affect the inventory format or its digest. Both commands use the generator’s Python 3.11+ interpreter, even when the target uses Python 3.9.
+Both commands use the generator's Python 3.11+ interpreter, even when the target uses Python 3.9. The default `--jobs auto` uses half the available logical CPUs rounded up when the GIL is enabled, or all available CPUs for a free-threaded interpreter with the GIL disabled. It respects reported affinity and caps concurrency at 32 readers. This is a starting point. Storage and load matter. Pass `--jobs N` to choose 1–32 threads, including `--jobs 1` for sequential scans. Worker count does not affect the inventory format or digest.
 
-The verifier never launches the target interpreter. It reads all regular files, including SDK libraries, launchers, dependencies, `.pth` files, bytecode, settings and caches. It records file types, permission bits and owner IDs as reported by the OS. It hashes symlink destinations as link text without following links. Unsupported special files and junctions stop the scan. The limits are 500,000 paths and a 128 MiB inventory.
+A full audit always starts from scratch. The verifier never launches the target interpreter. It reads all regular files, including SDK libraries, launchers, dependencies, `.pth` files, bytecode, settings and caches. It records file types, permission bits and owner IDs as reported by the OS. It hashes symlink destinations as link text without following links. Unsupported special files and junctions stop the scan. The limits are 500,000 paths and a 128 MiB inventory.
 
 A mismatch returns a nonzero exit code and lists up to 30 added, changed or removed paths. Treat unexplained changes as a reason to stop and rebuild from trusted inputs. Preserve the old evidence. For an intentional upgrade, review the differences before approving a new baseline under a different filename. Even normal commands can create caches and bytecode. Full scans make the most sense for a stable, dedicated environment.
 
