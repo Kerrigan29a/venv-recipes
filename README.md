@@ -4,9 +4,27 @@ Wheel Recipes turns precompiled command-line tools and SDKs into Python packages
 
 **[Browse the recipe catalog](recipes/README.md)** for package names, supported platforms and tool-specific instructions. Where PyPI cannot host a wheel, you can [fetch a verified upstream archive or build locally](docs/recipes.md#upstream-archives).
 
-## One virtual environment per project
+## Install a package
 
-Use `uv` or `pip` to install a published tool directly into a project's virtual environment. For example, two projects can use different versions of the same compiler. Activating each environment puts the corresponding compiler on your `PATH`.
+Start in an activated virtual environment. Each project can then use its own version of a tool. Replace `<package>` and `<version>` with the exact distribution name and release from the [catalog](recipes/README.md). Run **one** command for the index you want.
+
+**PyPI** is the default for published releases.
+
+```sh
+uv pip install "<package>==<version>"
+# or
+python -m pip install "<package>==<version>"
+```
+
+**TestPyPI** can have a preview while a new project is waiting for publication on PyPI. Confirm the release on [TestPyPI](https://test.pypi.org/) first. Install any dependencies listed in the recipe separately from PyPI, then install only the preview wheel.
+
+```sh
+uv --no-config pip install --default-index https://test.pypi.org/simple/ --only-binary=:all: --no-deps "<package>==<version>"
+# or
+python -m pip install --index-url https://test.pypi.org/simple/ --only-binary=:all: --no-deps "<package>==<version>"
+```
+
+[TestPyPI](https://packaging.python.org/en/latest/guides/using-testpypi/) is temporary and independent of PyPI. A name can belong to different people on the two indexes. Keep them separate and check that your installer has no extra indexes configured.
 
 These packages are unofficial. You can [verify the wheel before installing it](docs/security.md). A normal `pip` or `uv` install skips that comparison. Downloaders also check the SDK archive against its pinned SHA-256 before extraction.
 
