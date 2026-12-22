@@ -1,5 +1,6 @@
-"""Gum from Charm. Reviewed release, independent of the unrelated 'gum' on PyPI.
+"""Package Gum from Charm with the release checksum list and Sigstore bundle.
 
+Verifying the signing identity is a separate step.
 The runtime puts external editor drafts in the environment.
 """
 

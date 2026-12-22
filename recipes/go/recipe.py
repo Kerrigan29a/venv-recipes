@@ -1,5 +1,6 @@
-"""Go toolchain. Pins from https://go.dev/dl/?mode=json&include=all.
+"""Package Go and gofmt with the standard library and compiler tools.
 
+Each archive has its own SHA-256 from https://go.dev/dl/?mode=json&include=all.
 The runtime keeps build, module and telemetry files in the environment.
 """
 

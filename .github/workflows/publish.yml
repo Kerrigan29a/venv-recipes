@@ -157,6 +157,10 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.uploads.outputs.projects) }}
     uses: ./.github/workflows/catalog.yml
+    # Environment secrets still need a named mapping at the call site.
+    secrets:
+      TESTPYPI_API_TOKEN: ${{ secrets.TESTPYPI_API_TOKEN }}
+      PYPI_API_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
     with:
       project: ${{ matrix.project }}
       version: ${{ matrix.version }}

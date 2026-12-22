@@ -1,4 +1,7 @@
-"""Rclone command from the official ZIPs and OpenPGP-signed SHA256SUMS."""
+"""Package rclone from the official ZIPs and OpenPGP-signed SHA256SUMS.
+
+The recipe pins the checksum file by digest. Verify the signature separately.
+"""
 
 from wheel_recipes import Asset, LicenseSection, Package, Pin, Runtime
 
