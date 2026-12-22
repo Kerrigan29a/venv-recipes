@@ -40,6 +40,7 @@ jobs:
       - run: .venv/bin/python -W error -m unittest discover -s tests -v
 
   portability:
+    name: portability (${{ matrix.os }})
     if: github.event_name == 'pull_request' || !github.event.deleted
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10

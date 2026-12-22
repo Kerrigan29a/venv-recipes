@@ -68,6 +68,16 @@ class IntegrityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "bin/tool"):
             audit(self.venv, self.baseline, sha, 4)
 
+    def test_detect_file_replaced_after_open(self) -> None:
+        from wheel_recipes.integrity import _hash
+
+        info = self.launcher.lstat()
+        copy = self.launcher.with_name("swap")
+        copy.write_bytes(self.launcher.read_bytes())
+        copy.replace(self.launcher)
+        with self.assertRaisesRegex(ValueError, "changed before"):
+            _hash(self.launcher, info)
+
     def test_external_reference_and_independent_interpreter(self) -> None:
         with self.assertRaisesRegex(ValueError, "outside"):
             snapshot(self.venv, self.venv / "inventory.json")
