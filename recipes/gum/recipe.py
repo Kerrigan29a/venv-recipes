@@ -18,7 +18,7 @@ def gum(target: str) -> Asset:
 
 
 recipe = Package(
-    name="local-gum",
+    name="gum-binary",
     version=version,
     revision=4,
     runtime=Runtime(),

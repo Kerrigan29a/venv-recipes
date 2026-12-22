@@ -22,6 +22,15 @@ def load_tests(
 
 
 class CatalogTests(unittest.TestCase):
+    def test_distribution_names_are_unique(self) -> None:
+        # A PR can change just one recipe and collide with an unchanged one.
+        owners: dict[str, Path] = {}
+        for path in sorted(RECIPES.glob("*/recipe.py")):
+            name = load(path).name
+            if name in owners:
+                self.fail(f"{path} and {owners[name]} both define {name}")
+            owners[name] = path
+
     def test_recipe_settings(self) -> None:
         for path in sorted(RECIPES.glob("*/recipe.py")):
             with (

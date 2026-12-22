@@ -18,7 +18,7 @@ def rclone(target: str) -> Asset:
 
 
 recipe = Package(
-    name="local-rclone",
+    name="rclone-binary",
     version=version,
     revision=4,
     runtime=Runtime(

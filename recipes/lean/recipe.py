@@ -18,7 +18,7 @@ def lean(platform: str, sha256: str) -> SDK:
 
 
 recipe = Package(
-    name="local-lean",
+    name="lean4-toolchain",
     version=version,
     revision=4,
     runtime=Runtime(
