@@ -1,4 +1,4 @@
-"""Streaming, validated SDK members shared by bundled wheels and downloaders."""
+"""Streaming, validated SDK members shared by bundled wheels and managers."""
 
 from __future__ import annotations
 

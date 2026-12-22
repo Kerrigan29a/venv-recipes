@@ -4,7 +4,7 @@ Each archive has its own SHA-256 from https://go.dev/dl/?mode=json&include=all.
 The runtime keeps build, module and telemetry files in the environment.
 """
 
-from wheel_recipes import SDK, Package, Runtime
+from venv_recipes import SDK, Package, Runtime
 
 version = "1.27.5"
 
@@ -80,6 +80,7 @@ def go(platform: str) -> SDK:
 
 
 recipe = Package(
+    local_only=True,
     name="go-toolchain",
     version=version,
     revision=4,

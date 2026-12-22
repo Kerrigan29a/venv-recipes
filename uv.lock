@@ -403,8 +403,8 @@ wheels = [
 ]
 
 [[package]]
-name = "wheel-recipes"
-version = "0.7.0"
+name = "venv-recipes"
+version = "0.8.0"
 source = { editable = "." }
 
 [package.optional-dependencies]

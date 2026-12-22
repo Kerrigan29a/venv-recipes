@@ -5,12 +5,12 @@ import zipfile
 from dataclasses import replace
 from pathlib import Path
 
-from wheel_recipes import Asset
-from wheel_recipes.build import build
-from wheel_recipes.loader import load
-from wheel_recipes.platforms import is_windows
-from wheel_recipes.sources import MIB, digest
-from wheel_recipes.verify import verify
+from venv_recipes import Asset
+from venv_recipes.build import build
+from venv_recipes.loader import load
+from venv_recipes.platforms import is_windows
+from venv_recipes.sources import MIB, digest
+from venv_recipes.verify import verify
 
 
 class ReleaseLayoutTests(unittest.TestCase):
@@ -21,6 +21,7 @@ class ReleaseLayoutTests(unittest.TestCase):
 
     def test_rclone_release_layout(self) -> None:
         recipe = load(Path(__file__).parent)
+        self.assertTrue(recipe.local_only)
         self.assertEqual(len(recipe.targets), 11)
         self.assertEqual(len(recipe.archives), 18)
         self.assertEqual(recipe.name, "rclone-binary")
@@ -68,7 +69,7 @@ class ReleaseLayoutTests(unittest.TestCase):
                 info = f"{stem}.dist-info"
                 self.assertEqual(
                     z.read(
-                        f"{stem}.data/data/share/wheel-recipes/{recipe.name}/bin/{command}"
+                        f"{stem}.data/data/share/venv-recipes/{recipe.name}/bin/{command}"
                     ),
                     b"program",
                 )

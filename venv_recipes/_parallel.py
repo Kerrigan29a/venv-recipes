@@ -13,6 +13,7 @@ _U = TypeVar("_U")
 
 
 def default_workers() -> int:
+    """Scale with the CPUs available to this process, including affinity limits."""
     available = getattr(os, "process_cpu_count", os.cpu_count)() or 1
     affinity = getattr(os, "sched_getaffinity", None)
     if affinity is not None:
@@ -24,20 +25,20 @@ def default_workers() -> int:
     return max(1, min(32, (available + 1) // 2 if gil else available))
 
 
-def workers(value: str) -> int:
-    if value == "auto":
-        return default_workers()
-    count = int(value)
+def worker_count(requested: int | None = None) -> int:
+    count = default_workers() if requested is None else requested
     if not 1 <= count <= 32:
         raise ValueError("Choose auto or 1 to 32 workers")
     return count
 
 
+def workers(value: str) -> int:
+    return worker_count(None if value == "auto" else int(value))
+
+
 def ordered_map(
     function: Callable[[_T], _U], items: Iterable[_T], workers: int
 ) -> Iterator[_U]:
-    if not 1 <= workers <= 32:
-        raise ValueError("Choose between 1 and 32 workers")
     if workers == 1:
         yield from map(function, items)
         return

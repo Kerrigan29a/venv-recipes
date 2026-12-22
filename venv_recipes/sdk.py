@@ -54,7 +54,7 @@ while [ -L "$self" ]; do
 done
 prefix=$(CDPATH= cd -P "$(dirname "$self")/.." && pwd -P)
 """
-    script += f'root="$prefix/share/wheel-recipes/{name}"\n'
+    script += f'root="$prefix/share/venv-recipes/{name}"\n'
     script += f'exec "$root/bin/{command}" "$@"\n'
     return script.encode()
 
@@ -121,7 +121,7 @@ def render_sdk(
         raise ValueError("Expected an SDK")
     stem, wheel_tag, name = wheel_parts(package, tag)
     info = stem + ".dist-info"
-    tree = f"{stem}.data/data/share/wheel-recipes/{package.name}/"
+    tree = f"{stem}.data/data/share/venv-recipes/{package.name}/"
     with (
         closing(authenticated(sdk, directory)) as entries,
         zipfile.ZipFile(output, "w") as wheel,
@@ -185,7 +185,7 @@ def render_sdk(
         writer.add(
             f"{info}/WHEEL",
             (
-                "Wheel-Version: 1.0\nGenerator: wheel-recipes/2\nRoot-Is-Purelib: false\n"
+                "Wheel-Version: 1.0\nGenerator: venv-recipes/2\nRoot-Is-Purelib: false\n"
                 f"Tag: {wheel_tag}\n"
             ).encode(),
         )

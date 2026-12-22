@@ -1,16 +1,27 @@
 import argparse
+import json
 import subprocess
 import tarfile
+import tempfile
 import zipfile
+from http.client import HTTPException
 from pathlib import Path
 
 from . import filename
 from ._parallel import workers
 from .build import build, native_package
-from .downloader import manifest, sdk_hash, verify_downloader
 from .integrity import audit as audit_environment
 from .integrity import snapshot
 from .loader import load
+from .manager import (
+    local_sdk,
+    manifest,
+    measure,
+    resolve_sdks,
+    save_sdk,
+    sdk_hash,
+    verify_manager,
+)
 from .platforms import index_platform
 from .sources import digest as sha256_digest
 from .sources import download
@@ -18,7 +29,7 @@ from .verify import verify
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="wheel-recipes")
+    parser = argparse.ArgumentParser(prog="venv-recipes")
     commands = parser.add_subparsers(dest="action", required=True)
     listing = commands.add_parser(
         "targets", help="List a trusted recipe's wheel tags and archive selectors"
@@ -40,7 +51,7 @@ def main() -> None:
     targets = pack.add_mutually_exclusive_group(required=True)
     targets.add_argument("--platform", help="Exact wheel platform tag")
     targets.add_argument(
-        "--downloader", action="store_true", help="Build just the Python SDK downloader"
+        "--manager", action="store_true", help="Build just the Python SDK manager"
     )
     targets.add_argument(
         "--native", metavar="SELECTOR", help="Build an archive for this host only"
@@ -64,18 +75,35 @@ def main() -> None:
     receipt.add_argument("recipe", type=Path)
     receipt.add_argument("--platform", required=True)
     receipt.add_argument("--from-dir", type=Path, required=True)
+    lock = commands.add_parser(
+        "sdk-lock", help="Derive an SDK lock independently of the installed manager"
+    )
+    lock.add_argument("recipe", type=Path)
+    lock.add_argument("--platform", required=True)
+    lock.add_argument("--from-dir", type=Path, required=True)
+    for action in (pack, fetch, lock):
+        action.add_argument(
+            "--sdk-version",
+            help="Manager SDK version or stable for local use",
+            required=action is lock,
+        )
+        action.add_argument(
+            "--sha256",
+            help="Require an independent SDK archive SHA-256",
+            required=action is lock,
+        )
     pins = commands.add_parser(
-        "downloader-hash", help="Print the trusted downloader manifest SHA-256"
+        "manager-hash", help="Print the trusted manager manifest SHA-256"
     )
     pins.add_argument("recipe", type=Path)
     bootstrap = commands.add_parser(
-        "verify-downloader", help="Reproduce a downloader offline without running it"
+        "verify-manager", help="Reproduce a manager offline without running it"
     )
     bootstrap.add_argument("wheel", type=Path)
     bootstrap.add_argument(
         "--manifest-sha256",
         required=True,
-        help="Independent downloader manifest SHA-256",
+        help="Independent manager manifest SHA-256",
     )
     bootstrap.add_argument("--readme", required=True, type=Path)
     bootstrap.add_argument(
@@ -162,16 +190,31 @@ def main() -> None:
             print(pin)
         elif args.action == "sdk-hash":
             print(sdk_hash(load(args.recipe), args.platform, args.from_dir))
-        elif args.action == "downloader-hash":
+        elif args.action == "sdk-lock":
+            package = load(args.recipe)
+            if not package.manager:
+                raise ValueError("An SDK lock requires a manager recipe")
+            (target,) = resolve_sdks(
+                package.manager,
+                [args.platform],
+                args.sdk_version,
+                args.sha256,
+                offline=True,
+            )
+            locked = measure(target, package.manager.redirect_hosts, args.from_dir)
+            print(json.dumps(locked.lock(), indent=2, sort_keys=True))
+        elif args.action == "manager-hash":
             print(sha256_digest(manifest(load(args.recipe))))
         elif args.action == "targets":
             package = load(args.recipe)
-            if package.downloader:
-                print(f"{'any':30} {'downloader':18} {package.name}")
+            if package.manager:
+                print(f"{'any':30} {'manager':18} {package.name}")
+                for tag, template in package.manager.targets.items():
+                    print(f"{tag:30} {'managed SDK':18} {template.archive}")
             for tag, asset in package.targets.items():
                 public = (
                     not package.local_only
-                    and not package.downloader
+                    and not package.manager
                     and index_platform(tag)
                 )
                 label = "index candidate" if public else "local wheel"
@@ -179,32 +222,68 @@ def main() -> None:
             for selector, asset in package.archives.items():
                 print(f"{selector:30} {'archive':18} {filename(asset.url)}")
         elif args.action == "fetch":
-            files = download(
-                load(args.recipe), [args.platform], args.out_dir, args.from_dir
-            )
+            package = load(args.recipe)
+            if package.manager:
+                (target,) = resolve_sdks(
+                    package.manager,
+                    [args.platform],
+                    args.sdk_version,
+                    args.sha256,
+                    args.from_dir is not None,
+                )
+                files = [save_sdk(package.manager, target, args.out_dir, args.from_dir)]
+            else:
+                if args.sha256 or args.sdk_version:
+                    raise ValueError(
+                        "Only manager SDKs accept --sdk-version or --sha256"
+                    )
+                files = download(package, [args.platform], args.out_dir, args.from_dir)
             for path, digest in files:
                 print(f"{digest}  {path}")
         elif args.action == "build":
             package = load(args.recipe)
             if args.native:
                 package = native_package(package, args.native)
-            if args.downloader:
-                platforms = ["any"]
-            elif args.all or args.native:
-                platforms = list(package.targets)
-            else:
-                platforms = [args.platform]
-            for path, digest in build(package, platforms, args.from_dir, args.out_dir):
-                print(f"{digest}  {path}")
+            with tempfile.TemporaryDirectory() as work:
+                source = args.from_dir
+                if package.manager and not args.manager:
+                    platforms = (
+                        list(package.manager.targets) if args.all else [args.platform]
+                    )
+                    resolved = resolve_sdks(
+                        package.manager,
+                        platforms,
+                        args.sdk_version,
+                        args.sha256,
+                        source is not None,
+                    )
+                    if source is None:
+                        source = Path(work)
+                        for target in resolved:
+                            save_sdk(package.manager, target, source, None)
+                    package = local_sdk(package, resolved)
+                else:
+                    if args.sha256 or args.sdk_version:
+                        raise ValueError(
+                            "Only local manager SDKs accept --sdk-version or --sha256"
+                        )
+                    if args.manager:
+                        platforms = ["any"]
+                    elif args.all or args.native:
+                        platforms = list(package.targets)
+                    else:
+                        platforms = [args.platform]
+                for path, digest in build(package, platforms, source, args.out_dir):
+                    print(f"{digest}  {path}")
         else:
-            if args.action == "verify-downloader":
-                digest = verify_downloader(
+            if args.action == "verify-manager":
+                digest = verify_manager(
                     args.wheel,
                     args.manifest_sha256,
                     args.readme.read_text(encoding="utf-8"),
                 )
                 print(
-                    "OK: reproduced the downloader from the approved manifest and README."
+                    "OK: reproduced the manager from the approved manifest and README."
                 )
             else:
                 digest = verify(
@@ -236,12 +315,13 @@ def main() -> None:
         KeyError,
         TypeError,
         OSError,
+        HTTPException,
         EOFError,
         zipfile.BadZipFile,
         tarfile.TarError,
         subprocess.SubprocessError,
     ) as exc:
-        parser.exit(1, f"wheel-recipes: {exc}\n")
+        parser.exit(1, f"venv-recipes: {exc}\n")
 
 
 if __name__ == "__main__":

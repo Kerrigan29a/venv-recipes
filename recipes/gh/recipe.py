@@ -4,7 +4,7 @@ Windows ZIPs contain bin/gh.exe directly under the archive root.
 The runtime redirects GitHub CLI state and leaves the system keychain alone.
 """
 
-from wheel_recipes import Asset, Package, Pin, Runtime
+from venv_recipes import Asset, Package, Pin, Runtime
 
 version = "2.108.0"
 base = f"https://github.com/cli/cli/releases/download/v{version}"
@@ -19,6 +19,7 @@ def gh(target: str) -> Asset:
 
 
 recipe = Package(
+    local_only=True,
     name="gh-binary",
     version=version,
     revision=4,

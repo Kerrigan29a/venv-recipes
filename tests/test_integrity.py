@@ -9,10 +9,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from wheel_recipes import integrity
-from wheel_recipes._parallel import default_workers, workers
-from wheel_recipes.integrity import audit, snapshot
-from wheel_recipes.sources import digest
+from venv_recipes import integrity
+from venv_recipes._parallel import default_workers, workers
+from venv_recipes.integrity import audit, snapshot
+from venv_recipes.sources import digest
 
 
 class IntegrityTests(unittest.TestCase):
@@ -27,7 +27,7 @@ class IntegrityTests(unittest.TestCase):
         (self.venv / "pyvenv.cfg").touch()
         self.package = self.venv / "lib" / "site-packages"
         self.package.mkdir(parents=True)
-        self.library = self.venv / "var" / "wheel-recipes" / "demo" / "sdk" / "lib"
+        self.library = self.venv / "var" / "venv-recipes" / "demo" / "sdk" / "lib"
         self.library.mkdir(parents=True)
         (self.library / "file").write_bytes(b"library")
         self.baseline = self.root / "trusted.jsonl"
@@ -45,7 +45,7 @@ class IntegrityTests(unittest.TestCase):
             audit(self.venv, self.baseline, sha)
         message = str(error.exception)
         self.assertIn("changed 'bin/tool'", message)
-        self.assertIn("removed 'var/wheel-recipes/demo/sdk/lib/file'", message)
+        self.assertIn("removed 'var/venv-recipes/demo/sdk/lib/file'", message)
         self.assertIn("added 'lib/site-packages/extra.pth'", message)
         self.assertEqual(sha, digest(self.baseline.read_bytes()))
 
@@ -60,7 +60,7 @@ class IntegrityTests(unittest.TestCase):
                 self.assertEqual(other.read_bytes(), self.baseline.read_bytes())
                 audit(self.venv, other, sha, jobs)
         with patch(
-            "wheel_recipes.integrity._hash", side_effect=PermissionError("read failed")
+            "venv_recipes.integrity._hash", side_effect=PermissionError("read failed")
         ):
             with self.assertRaises(PermissionError):
                 audit(self.venv, self.baseline, sha, 4)
@@ -72,7 +72,7 @@ class IntegrityTests(unittest.TestCase):
             audit(self.venv, self.baseline, sha, 4)
 
     def test_detect_file_replaced_after_open(self) -> None:
-        from wheel_recipes.integrity import _hash
+        from venv_recipes.integrity import _hash
 
         info = self.launcher.lstat()
         copy = self.launcher.with_name("swap")
@@ -93,7 +93,7 @@ class IntegrityTests(unittest.TestCase):
             return original(path, info)
 
         with (
-            patch("wheel_recipes.integrity._hash", side_effect=interrupt),
+            patch("venv_recipes.integrity._hash", side_effect=interrupt),
             self.assertRaises(KeyboardInterrupt),
         ):
             snapshot(self.venv, self.baseline)
@@ -105,7 +105,7 @@ class IntegrityTests(unittest.TestCase):
             snapshot(self.venv, self.baseline)
         with part.open("ab") as file:
             file.write(b'["unfinished')
-        with patch("wheel_recipes.integrity._hash", wraps=original) as hashed:
+        with patch("venv_recipes.integrity._hash", wraps=original) as hashed:
             sha = snapshot(self.venv, self.baseline, 4, resume=True)
             self.assertNotIn(
                 self.launcher, [call.args[0] for call in hashed.call_args_list]
@@ -113,7 +113,7 @@ class IntegrityTests(unittest.TestCase):
             self.assertIn(new_file, [call.args[0] for call in hashed.call_args_list])
         self.assertFalse(part.exists())
         self.assertEqual(sha, snapshot(self.venv, self.root / "fresh.jsonl"))
-        with patch("wheel_recipes.integrity._hash", wraps=original) as hashed:
+        with patch("venv_recipes.integrity._hash", wraps=original) as hashed:
             audit(self.venv, self.baseline, sha, 4)
             self.assertIn(
                 self.launcher, [call.args[0] for call in hashed.call_args_list]
@@ -124,17 +124,17 @@ class IntegrityTests(unittest.TestCase):
     ) -> None:
         with (
             patch(
-                "wheel_recipes.integrity._hash",
+                "venv_recipes.integrity._hash",
                 side_effect=["0" * 64, KeyboardInterrupt],
             ),
             self.assertRaises(KeyboardInterrupt),
         ):
-            snapshot(self.venv, self.baseline)
+            snapshot(self.venv, self.baseline, workers=1)
         self.launcher.write_bytes(b"replacement with a new size")
         sha = snapshot(self.venv, self.baseline, resume=True)
         audit(self.venv, self.baseline, sha)
         lines = self.baseline.read_bytes().splitlines(keepends=True)
-        self.assertEqual(json.loads(lines[0]), {"wheel-recipes-inventory": 1})
+        self.assertEqual(json.loads(lines[0]), {"venv-recipes-inventory": 1})
         for altered in (
             lines[:-1],
             [lines[0], lines[1], *lines[1:]],
@@ -159,6 +159,37 @@ class IntegrityTests(unittest.TestCase):
         self.assertEqual(workers("7"), 7)
         with self.assertRaises(ValueError):
             workers("0")
+
+    def test_worker_count_fallback_rounding_and_cap(self) -> None:
+        for available, gil, expected in (
+            (None, True, 1),
+            (3, True, 2),
+            (3, False, 3),
+            (8, True, 4),
+            (8, False, 8),
+            (48, True, 24),
+            (48, False, 32),
+            (128, True, 32),
+        ):
+            with (
+                self.subTest(available=available, gil=gil),
+                patch("os.process_cpu_count", return_value=available, create=True),
+                patch("os.sched_getaffinity", side_effect=OSError, create=True),
+                patch("sys._is_gil_enabled", return_value=gil, create=True),
+            ):
+                self.assertEqual(workers("auto"), expected)
+
+    def test_python_api_uses_the_same_automatic_policy_as_the_cli(self) -> None:
+        with patch("venv_recipes._parallel.default_workers", return_value=3) as auto:
+            sha = snapshot(self.venv, self.baseline)
+            audit(self.venv, self.baseline, sha)
+            self.assertEqual(auto.call_count, 2)
+            audit(self.venv, self.baseline, sha, workers=1)
+            self.assertEqual(auto.call_count, 2)
+        other = self.root / "invalid.jsonl"
+        with self.assertRaisesRegex(ValueError, "workers"):
+            snapshot(self.venv, other, workers=-1)
+        self.assertFalse(other.with_name(other.name + ".partial").exists())
 
     def test_external_reference_and_independent_interpreter(self) -> None:
         with self.assertRaisesRegex(ValueError, "outside"):
@@ -198,7 +229,7 @@ class IntegrityTests(unittest.TestCase):
             audit(self.venv, self.baseline, sha)
 
     def test_cli_fails_closed_and_never_runs_the_target(self) -> None:
-        command = [sys.executable, "-m", "wheel_recipes"]
+        command = [sys.executable, "-m", "venv_recipes"]
         venv = ["--venv", str(self.venv)]
         self.launcher.write_bytes(b"raise RuntimeError('never run')\n")
         sha = subprocess.check_output(

@@ -20,7 +20,7 @@ def zstd_module() -> ModuleType:
         if sys.version_info >= (3, 14):
             raise ValueError("This Python build lacks compression.zstd") from exc
         raise ValueError(
-            "Install wheel-recipes[zstd] in the current environment "
+            "Install venv-recipes[zstd] in the current environment "
             "or use Python 3.14+ to read .tar.zst"
         ) from exc
 

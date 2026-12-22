@@ -7,8 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from recipes.lean.plugin import clean_project, lake_entries, ledger, run
-from wheel_recipes import SDK
-from wheel_recipes.loader import load
+from venv_recipes.loader import load
 
 
 class PluginTests(unittest.TestCase):
@@ -20,16 +19,30 @@ class PluginTests(unittest.TestCase):
 
     def test_entry_points(self) -> None:
         recipe = load(Path(__file__).parent)
-        self.assertFalse(recipe.local_only)
-        self.assertIsNotNone(recipe.downloader)
-        self.assertEqual(recipe.name, "lean4-downloader")
-        self.assertEqual(recipe.wheel_version, recipe.version)
-        self.assertEqual(len(recipe.targets), 5)
-        for tag, target in recipe.targets.items():
-            assert isinstance(target, SDK)
+        self.assertTrue(recipe.local_only)
+        manager = recipe.manager
+        assert manager is not None
+        self.assertEqual(recipe.name, "venv-lean4")
+        self.assertEqual(recipe.wheel_version, "0.1.0")
+        self.assertFalse(recipe.targets)
+        self.assertEqual(manager.source.repository, "leanprover/lean4")
+        self.assertEqual(len(manager.targets), 5)
+        for tag, target in manager.targets.items():
+            self.assertIn("{version}", target.archive)
+            self.assertTrue(target.archive.endswith(".tar.zst"))
+            self.assertEqual(
+                target.filename("4.99.0"),
+                target.root.replace("{version}", "4.99.0") + ".tar.zst",
+            )
             common = ("lean", "lake", "leanc", "leanchecker")
             expected = common if tag == "win_amd64" else (*common, "leanmake")
             self.assertEqual(target.commands, expected)
+            self.assertEqual(target.commands_for("4.28.0"), expected)
+            self.assertNotIn("leanchecker", target.commands_for("4.27.0"))
+            self.assertEqual(
+                manager.filename(tag, "4.20.1"), manager.filename(tag, "4.20.0")
+            )
+            self.assertIn("/v4.20.1/", manager.target(tag, "4.20.1", "0" * 64).url)
         self.assertIsNone(run("lean", [], {}, self.prefix))
 
     def test_record_only_new_unchanged_lake_files_in_this_project(self) -> None:

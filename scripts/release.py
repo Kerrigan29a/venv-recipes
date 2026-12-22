@@ -9,14 +9,14 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from wheel_recipes import SDK, Package, filename
-from wheel_recipes.build import build
-from wheel_recipes.downloader import manifest, sdk_hash, verify_downloader
-from wheel_recipes.loader import load
-from wheel_recipes.platforms import index_platform
-from wheel_recipes.sdk import wheel_parts
-from wheel_recipes.sources import MIB, bounded, digest, download
-from wheel_recipes.verify import verify
+from venv_recipes import SDK, Package, filename
+from venv_recipes.build import build
+from venv_recipes.loader import load
+from venv_recipes.manager import manifest, measure, resolve_sdks, verify_manager
+from venv_recipes.platforms import index_platform
+from venv_recipes.sdk import wheel_parts
+from venv_recipes.sources import MIB, bounded, digest, download
+from venv_recipes.verify import verify
 
 MAIN = "refs/heads/main"
 ZERO = "0" * 40
@@ -77,7 +77,7 @@ def changed_recipes(before: str, ref: str) -> list[Path]:
 
 def load_recipe(path: Path, ref: str) -> Package:
     package = load(path)
-    if package.name == "wheel-recipes":
+    if package.name == "venv-recipes":
         raise ValueError("The generator is outside the recipe release workflow")
     expected = f"refs/tags/{path.parent.name}-v{package.wheel_version}"
     if ref not in (MAIN, expected):
@@ -90,7 +90,7 @@ def platforms(package: Package) -> list[str]:
     if package.local_only:
         print(f"::notice::{package.name} is marked for local builds only")
         return []
-    if package.downloader:
+    if package.manager:
         return ["any"]
     for tag in package.targets:
         if index_platform(tag):
@@ -113,9 +113,9 @@ def build_verified(
         if wheel.stat().st_size > MAX_UPLOAD:
             raise ValueError(f"Wheel exceeds the upload limit for {wheel.name}")
         if tag == "any":
-            if not package.downloader or not package.readme:
-                raise ValueError("Expected a documented downloader")
-            actual = verify_downloader(wheel, digest(manifest(package)), package.readme)
+            if not package.manager or not package.readme:
+                raise ValueError("Expected a documented manager")
+            actual = verify_manager(wheel, digest(manifest(package)), package.readme)
         else:
             target = package.targets[tag]
             archive = directory / filename(target.url)
@@ -235,11 +235,13 @@ def plan(before: str, ref: str) -> list[dict[str, str]]:
 def prepare(package: Package, ref: str, enabled: set[str], output: Path) -> str:
     tags = platforms(package)
     with tempfile.TemporaryDirectory() as temp:
-        if package.downloader:
-            for tag, expected in package.downloader.receipts.items():
-                if sdk_hash(package, tag, None) != expected:
-                    raise ValueError(f"Unexpected installation digest for {tag}")
-                print(f"Verified the pinned SDK and installation for {tag}")
+        if package.manager:
+            manager = package.manager
+            for target in resolve_sdks(manager, list(manager.targets)):
+                verified = measure(target, manager.redirect_hosts, None)
+                print(
+                    f"Verified {target.version} on {target.tag} with receipt {verified.receipt_sha256}"
+                )
         else:
             download(package, tags, Path(temp))
         files = build_verified(package, tags, Path(temp), output)

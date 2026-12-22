@@ -6,14 +6,14 @@ Use a short directory name beginning with a lower-case letter, followed by lower
 
 Choose a [distribution name](https://docs.pypi.org/project-management/choosing-a-name/) that describes what the user installs. For example, `demo-binary` can ship a single executable and `demo-toolchain` a complete SDK. The name also determines the cleanup command and private storage directory for wrapped tools. Renaming a distribution changes its [runtime digest](security.md#approve-the-launcher).
 
-Set `release_url` to an HTTPS page for the whole upstream version, including every platform. PyPI [uses metadata from the first uploaded file](https://docs.pypi.org/api/json/). Every wheel should show the same **Upstream release** link. Exact archive URLs remain in the evidence. Older recipes without this field retain their original per-file metadata for reproducibility.
+For bundled wheels, set `release_url` to an HTTPS page for the whole upstream version, including every platform. PyPI [uses metadata from the first uploaded file](https://docs.pypi.org/api/json/). Every wheel should show the same **Upstream release** link. Exact archive URLs remain in the evidence. Older recipes without this field retain their original per-file metadata for reproducibility.
 
 ## Command wheels
 
 This illustrative definition needs a real release URL and an independently verified digest before use.
 
 ```python
-from wheel_recipes import Asset, Package, Runtime
+from venv_recipes import Asset, Package, Runtime
 
 recipe = Package(
     name="demo-binary",
@@ -49,47 +49,75 @@ Windows SDKs require `runtime=Runtime(...)`. The builder looks up `bin/compiler.
 
 The generator copies internal tar links as files, normalizes modes to 0644 or 0755, and rejects unsafe paths, duplicates, dangling links, cycles, ZIP links and special files. It limits each input to 1 GiB, the expanded tree to 6 GiB and the wheel to 2 GiB. Allow space for reconstruction during verification. Different DEFLATE implementations can produce different wheel bytes.
 
-## SDK downloaders
+## SDK managers
 
-Choose a name such as `demo-downloader` when the package fetches the SDK on first use. Start with a `Package` containing fixed `SDK` targets, a `release_url`, a `Runtime` and an adjacent README. Review the upstream hashes independently. For each target, obtain the archive and measure the installation without running any of its programs.
-
-```bash
-wheel-recipes fetch recipes/demo --platform linux_x86_64 --out-dir inputs
-wheel-recipes sdk-hash recipes/demo --platform linux_x86_64 --from-dir inputs
-```
-
-Add a `downloader` argument to the package. Import `Downloader` from `wheel_recipes`. Supply the measured SHA-256 for each tag. List only the exact additional HTTPS hosts the producer uses for redirects. Leave the tuple empty for direct downloads.
+Choose this model for an SDK that should stay on its producer's release service. The distribution version tracks the Python manager. The recipe describes where to discover upstream versions and how to select their assets. A new upstream release that follows those rules needs no recipe edit or PyPI upload.
 
 ```python
-downloader = Downloader(
-    receipts={"linux_x86_64": approved_receipt_sha256},
-    redirect_hosts=("assets.example.org",),
+from venv_recipes import GitHubReleases, Manager, Package, Runtime, SDKTemplate
+
+recipe = Package(
+    name="demo-manager",
+    version="0.1.0",
+    license="MIT",
+    runtime=Runtime(),
+    manager=Manager(
+        source=GitHubReleases("example/demo", tag_prefix="v"),
+        redirect_hosts=("release-assets.githubusercontent.com",),
+        targets={
+            "linux_x86_64": SDKTemplate(
+                archive="demo-{version}-linux.tar.gz",
+                root="demo-{version}",
+                commands=("demo", "formatter"),
+                commands_since={"formatter": "2.3.0"},
+            ),
+        },
+    ),
 )
 ```
 
-Each OS and CPU must select a single SDK. The installer understands fixed macOS, generic Linux and Windows targets. Confirm the minimum OS and runtime libraries yourself. An unsupported system can install the Python wheel and will fail before downloading an SDK. Document the version, supported hosts, first-use network and disk requirements, the `-fetch` and `-clean` commands and [verification options](security.md#verify-a-downloader).
+Use one template per OS and CPU. The current provider uses [GitHub Releases](https://docs.github.com/en/rest/releases/releases) and expects numeric versions with an optional prerelease suffix. The only supported placeholder is `{version}`. The provider constructs the exact HTTPS URL from the reviewed repository, tag prefix, version and filename. It rejects a conflicting URL or digest from the API. Specify any additional redirect hosts explicitly, without wildcards.
+
+Use `commands_since` for a tool introduced in a specific numeric release series, including its prereleases. List only the commands available on each host. If a tag reused a different release's archive name and root, declare a reviewed exception such as `asset_versions={"2.1.1": "2.1.0"}` on the manager. The tag and digest still belong to the requested release.
+
+The manager command uses the distribution name. `demo-manager list` shows stable releases and `list --all` includes previews. A tool invocation selects the latest stable release only on first use. `use VERSION` installs or switches explicitly. `use stable` refreshes the selection. `list --installed` and `current` work offline. Provide an adjacent README documenting the host requirements, download size, storage, cleanup and [security options](security.md#verify-a-manager). Installation by package name alone trusts whoever supplied the manager.
+
+### Build the manager
+
+Run these commands only on reviewed code. The generator can build the Python wheel without a network connection or an SDK.
 
 ```bash
-wheel-recipes downloader-hash recipes/demo
-# Copy the reviewed manifest digest into the README's --manifest-sha256 argument.
-wheel-recipes build recipes/demo --downloader --out-dir dist/new
+venv-recipes manager-hash recipes/demo
+# Include the approved manifest digest next to --manifest-sha256 in the README.
+venv-recipes build recipes/demo --manager --out-dir dist/new
 ```
 
-Commit an adjacent `requirements.txt` whose first line is `demo-downloader==1.2.3 --hash=sha256:<wheel-digest>`. Use the printed wheel SHA-256 after reproducing the wheel independently. Pin any decoder versions and include approved hashes of the supported dependency wheels on subsequent lines. Keep this file outside the wheel to avoid a circular hash. Update it when any wheel input changes. The catalog checks the approved wheel digest again before uploading.
+Commit an adjacent `requirements.txt`. Its first line must be `demo-manager==0.1.0 --hash=sha256:<wheel-digest>`. Use the printed wheel SHA-256 after reproducing the wheel independently. Pin decoder versions and include approved hashes of their supported wheels on subsequent lines. Keep this file outside the wheel to avoid a circular hash. Update it when any wheel input changes. The catalog checks the approved wheel digest again before uploading.
 
-The public release contains one `py3-none-any` wheel. The SDKs remain available for local bundled builds with `--platform` or `--all`. A downloader builds offline without an SDK once the receipt hashes are recorded. Release preparation checks every archive and recomputes every receipt.
+The public release contains one `py3-none-any` wheel. CI resolves the current stable release once, checks the archive SHA-256 for each declared platform and measures the extracted contents without executing them. That exercise tests the policy against current release data. Future downloads are verified separately. See [SDK locks](security.md#verify-the-sdk).
 
-Interactive progress goes to standard error. Use `WHEEL_RECIPES_PROGRESS=off` to silence it. On Python 3.12+ with an independently installed and trusted `ansi_footer` module, `WHEEL_RECIPES_PROGRESS=ansi-footer` enables a live footer. This setting opts into running that module. The downloader never installs a renderer and uses plain progress when it is absent. Redirected streams receive no progress output.
+### Build or fetch an individual SDK
+
+```bash
+venv-recipes fetch recipes/demo --platform linux_x86_64 \
+  --sdk-version 2.3.0 --sha256 "$ARCHIVE_SHA256" --out-dir inputs
+venv-recipes build recipes/demo --platform linux_x86_64 \
+  --sdk-version 2.3.0 --sha256 "$ARCHIVE_SHA256" --from-dir inputs --out-dir dist/local
+```
+
+Online, omit `--sdk-version` to use the current stable release. You can omit `--sha256` when the release supplies a digest. Local inputs require an exact version and SHA-256. A local bundled SDK wheel uses the distribution name with `-sdk` appended and the numeric upstream version. Install it in a separate environment because the command names overlap. The manager itself also supports exact prerelease versions. Use `--all` for all platforms of a numeric release with published digests.
+
+Interactive progress goes to standard error. Use `VENV_RECIPES_PROGRESS=off` to silence it. On Python 3.12+ with an independently installed and trusted `ansi_footer` module, `VENV_RECIPES_PROGRESS=ansi-footer` enables a live footer. This setting opts into running that module. The manager never installs a renderer and uses plain progress when it is absent. Redirected streams receive no progress output.
 
 ## Upstream archives
 
-Inventory each distinct precompiled OS and CPU combination in a release. When the same build comes in several formats, choose one official archive with verification evidence. Use `targets` for fixed wheel tags. For releases that depend on the exact host OS version or CPU byte order, use a second mapping, `archives`, with selectors such as `freebsd-amd64`. Each value is an ordinary `Asset` or `SDK`. Both mappings share the same pins and runtime policy.
+Inventory each distinct precompiled OS and CPU combination in a release. When the same build comes in several formats, choose one official archive with verification evidence. For a bundled distribution, use `targets` for fixed wheel tags. For a manager, use [SDK templates](#sdk-managers). For releases that depend on the exact host OS version or CPU byte order, use a second mapping, `archives`, with selectors such as `freebsd-amd64`. Each value is an ordinary `Asset` or `SDK`. Both mappings share the same pins and runtime policy.
 
 After [installing the generator](#build-locally), list the available selectors and save one original download in a fresh directory. These commands execute the trusted recipe. Set `PROJECT` and `SELECTOR` to the chosen directory name and selector.
 
 ```bash
-wheel-recipes targets "recipes/${PROJECT:?}"
-wheel-recipes fetch "recipes/$PROJECT" --platform "${SELECTOR:?}" --out-dir inputs
+venv-recipes targets "recipes/${PROJECT:?}"
+venv-recipes fetch "recipes/$PROJECT" --platform "${SELECTOR:?}" --out-dir inputs
 ```
 
 `fetch` accepts a wheel tag or an archive selector. It verifies the SHA-256 of the entire download and any pinned checksum list or signature bundle before writing the final files. A matching bundle hash does not authenticate a signer. Use the project's verification instructions for that. Add `--from-dir DIR` to verify local copies offline.
@@ -97,16 +125,16 @@ wheel-recipes fetch "recipes/$PROJECT" --platform "${SELECTOR:?}" --out-dir inpu
 For a fixed wheel tag use `build --platform TAG`. For an archive selector on a supported host, build against the current interpreter's [platform tag](https://packaging.python.org/en/latest/specifications/platform-compatibility-tags/) instead.
 
 ```bash
-wheel-recipes build "recipes/$PROJECT" --native "$SELECTOR" --from-dir inputs --out-dir dist/new
+venv-recipes build "recipes/$PROJECT" --native "$SELECTOR" --from-dir inputs --out-dir dist/new
 ```
 
-`--native` checks the OS, CPU, interpreter bitness and, where needed, byte order. It supports matching BSD, AIX, Solaris, illumos and Linux MIPS targets. Solaris and illumos both identify as SunOS, so select the correct archive yourself. Keep these wheels on the build host. Some platform tags omit details such as MIPS byte order. If a host cannot be matched or has no suitable Python interpreter, fetch the archive on another machine and follow upstream installation instructions. Raw downloads have no Wheel Recipes launcher, storage isolation or cleanup command.
+`--native` checks the OS, CPU, interpreter bitness and, where needed, byte order. It supports matching BSD, AIX, Solaris, illumos and Linux MIPS targets. Solaris and illumos both identify as SunOS, so select the correct archive yourself. Keep these wheels on the build host. Some platform tags omit details such as MIPS byte order. If a host cannot be matched or has no suitable Python interpreter, fetch the archive on another machine and follow upstream installation instructions. Raw downloads have no Venv Recipes launcher, storage isolation or cleanup command.
 
 `build --all` covers the fixed wheel targets only. CI never uploads archive selectors or host-specific builds. The `index candidate` label describes eligibility under this catalog's rules. Check actual availability and compatibility separately.
 
 ## Runtime settings
 
-Set `runtime=Runtime()` to install a Python launcher with [private storage and cleanup](storage.md). Omitting `runtime` installs a command directly or uses a minimal POSIX script for each SDK command. The same [Runtime declaration](../wheel_recipes/policy.py) works for both kinds of archive.
+Set `runtime=Runtime()` to install a Python launcher with [private storage and cleanup](storage.md). Omitting `runtime` installs a command directly or uses a minimal POSIX script for each SDK command. The same [Runtime declaration](../venv_recipes/policy.py) works for both kinds of archive.
 
 | Argument | Behavior |
 |---|---|
@@ -122,7 +150,7 @@ Use upper-case environment names once each. Private paths are relative to the di
 
 ## Optional plugin
 
-Use a plugin for behavior that requires code, such as observing files before and after a child process runs. In `recipe.py`, import `read_plugin` from `wheel_recipes` and pass `plugin=read_plugin(__file__)` to `Runtime`. Placing an unreferenced file next to the recipe has no effect on a build.
+Use a plugin for behavior that requires code, such as observing files before and after a child process runs. In `recipe.py`, import `read_plugin` from `venv_recipes` and pass `plugin=read_plugin(__file__)` to `Runtime`. Placing an unreferenced file next to the recipe has no effect on a build.
 
 The example below is a complete `plugin.py`. It sets a variable for one command and delegates execution to the generic launcher.
 
@@ -147,31 +175,31 @@ Define either hook or both. Use Python 3.9-compatible standard library code in o
 
 - Set `local_only=True` to exclude a recipe from both indexes. Local builds still accept all declared targets.
 - Use numeric versions with two to four components. A packaging change can use `revision=1` to produce a [post-release](https://packaging.python.org/en/latest/discussions/versioning/) such as `1.2.3.post1`. Increment the revision for each change to already published bytes.
-- The [loader](../wheel_recipes/loader.py) reads an optional adjacent `README.md` for `recipe.py`. Use UTF-8 Markdown up to 64 KiB. It appears in the package description. Use absolute web links for PyPI. Document release sources, verification, installation, persistent state and cleanup. Avoid putting the final wheel digest inside its own inputs.
+- The [loader](../venv_recipes/loader.py) reads an optional adjacent `README.md` for `recipe.py`. Use UTF-8 Markdown up to 64 KiB. It appears in the package description. Use absolute web links for PyPI. Document release sources, verification, installation, persistent state and cleanup. Avoid putting the final wheel digest inside its own inputs.
 
 ## Build locally
 
-The generator and verifier require Python 3.11 or newer. The launchers in the generated wheels use the Python 3.9+ standard library in a virtual environment. Check the upstream program's platform requirements separately.
+The generator and verifier require Python 3.11 or newer. The installed launchers and managers support Python 3.9+. Some managers declare a decoder dependency. Check the upstream program's platform requirements separately.
 
 Choose a trusted recipe in the [catalog](../recipes/README.md). Review its code and any plugin before running it. From the repository root, set `PROJECT` to the recipe directory name and `PLATFORM` to one of the platform tags listed in its `targets`. The following POSIX shell commands build one wheel from a ZIP or tar.gz archive in a fresh output directory.
 
 ```bash
 uv venv --python 3.11 .venv
 uv pip install --python .venv/bin/python .
-.venv/bin/wheel-recipes build "recipes/${PROJECT:?}" \
+.venv/bin/venv-recipes build "recipes/${PROJECT:?}" \
   --platform "${PLATFORM:?}" --out-dir "dist/$PROJECT"
 ```
 
-For tar.zst inputs on Python 3.11–3.13, install the optional decoder with `uv pip install --python .venv/bin/python '.[zstd]'` before building. Python 3.14 and later use [`compression.zstd`](https://docs.python.org/3/library/compression.zstd.html) when available. Choose the upstream format that best fits the recipe. See [Adding an archive format](development.md#adding-an-archive-format) for other decoders. A downloader also needs the decoder in the user's environment and declares it in the wheel metadata.
+For tar.zst inputs on Python 3.11–3.13, install the optional decoder with `uv pip install --python .venv/bin/python '.[zstd]'` before building. Python 3.14 and later use [`compression.zstd`](https://docs.python.org/3/library/compression.zstd.html) when available. Choose the upstream format that best fits the recipe. See [Adding an archive format](development.md#adding-an-archive-format) for other decoders. An SDK manager also needs the decoder in the user's environment and declares it in the wheel metadata.
 
 ## Verify a build
 
 Use a fresh output directory from the project root. Supply the directory or the path to its `recipe.py`. Replace the illustrative project name, archive and digest with reviewed values. As a maintainer, obtain the runtime digest from a reviewed checkout and include it in the package README. The `runtime-hash` command executes the trusted recipe. It excludes the README, so the digest can appear in the instructions.
 
 ```bash
-python -m wheel_recipes runtime-hash recipes/demo
-python -m wheel_recipes build recipes/demo --all --out-dir dist/new
-python -m wheel_recipes verify "$WHEEL" --archive "$ARCHIVE" \
+python -m venv_recipes runtime-hash recipes/demo
+python -m venv_recipes build recipes/demo --all --out-dir dist/new
+python -m venv_recipes verify "$WHEEL" --archive "$ARCHIVE" \
   --binary demo-1.2.3/bin/demo --sha256 "$ARCHIVE_SHA256" \
   --runtime-sha256 "$APPROVED_RUNTIME_SHA256" \
   --readme recipes/demo/README.md --requirements dist/new/verified.txt

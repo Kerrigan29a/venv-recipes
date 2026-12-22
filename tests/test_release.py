@@ -13,10 +13,10 @@ from unittest.mock import patch
 from urllib.response import addinfourl
 
 from scripts import release
-from wheel_recipes import Asset, Package
-from wheel_recipes.loader import load
-from wheel_recipes.sources import digest
-from wheel_recipes.verify import verify
+from venv_recipes import Asset, Package
+from venv_recipes.loader import load
+from venv_recipes.sources import digest
+from venv_recipes.verify import verify
 
 MAIN = release.MAIN
 TAG = "refs/tags/demo-v1.2.3.post1"
@@ -45,7 +45,7 @@ class ReleaseTests(unittest.TestCase):
         )
         DEMO.parent.mkdir(parents=True)
         DEMO.write_text(
-            f"from wheel_recipes import Asset, Package\nrecipe = {self.package!r}\n"
+            f"from venv_recipes import Asset, Package\nrecipe = {self.package!r}\n"
         )
         self.initial = self.commit()
 

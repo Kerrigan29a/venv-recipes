@@ -6,7 +6,7 @@ Local experiment on macOS Intel, 21 December 2026
 
 The [Lean 4.37.1 release](https://api.github.com/repos/leanprover/lean4/releases/tags/v4.37.1) offers tar.zst and ZIP for each target. On Intel Mac the downloads are 700,290,143 bytes and 987,089,805 bytes respectively. There is no upstream tar.xz. The [recipe](../recipes/lean/recipe.py) pins the smaller archive by SHA-256. Recompressing it would require decoding Zstandard first and would produce a different archive digest.
 
-Keep tar.zst for Lean. The smaller download saves about 287 MB per Intel Mac build from upstream. The [shared readers](../wheel_recipes/archives.py) can use a third-party decoder in the build and verification environment. Add formats when a recipe needs them, following the [development guide](../docs/development.md#adding-an-archive-format).
+Keep tar.zst for Lean. The smaller download saves about 287 MB per Intel Mac build from upstream. The [shared readers](../venv_recipes/archives.py) can use a third-party decoder in the build and verification environment. Add formats when a recipe needs them, following the [development guide](../docs/development.md#adding-an-archive-format).
 
 ## What installers accept
 

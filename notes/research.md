@@ -46,7 +46,7 @@ demo-1.2.3-py3-none-macosx_13_0_x86_64.whl
 Two layouts are common.
 
 1. Place an executable in `.data/scripts/` with execute permissions. The installer moves it to `.venv/bin/` or `.venv\Scripts\`. The program runs directly. Examples include the third-party `gh-cli-bin` wheel, Ruff 0.17.8 and [Maturin's bin mode](https://www.maturin.rs/bindings).
-2. Keep the executable, libraries and resources together. A Python package in `site-packages` can declare `[console_scripts]` in `entry_points.txt`. A wrapper can set variables or preserve the invocation name before calling `os.execv` on Unix or launching a subprocess on Windows. The standard provides no general post-install hook to recreate links. Wheel Recipes uses POSIX launchers for entire SDK trees installed under the environment's `share` directory.
+2. Keep the executable, libraries and resources together. A Python package in `site-packages` can declare `[console_scripts]` in `entry_points.txt`. A wrapper can set variables or preserve the invocation name before calling `os.execv` on Unix or launching a subprocess on Windows. The standard provides no general post-install hook to recreate links. Venv Recipes uses POSIX launchers for entire SDK trees installed under the environment's `share` directory.
 
 Before redistribution, authenticate the input, retain licenses and notices, and review the [PyPI terms](https://policies.python.org/pypi.org/Terms-of-Use/). Check architecture, dynamic dependencies and minimum OS versions before assigning [platform tags](https://packaging.python.org/en/latest/specifications/platform-compatibility-tags/). An archive labelled `linux-amd64` does not establish manylinux or musllinux compatibility.
 

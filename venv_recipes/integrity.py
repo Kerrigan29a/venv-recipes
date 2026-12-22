@@ -12,7 +12,7 @@ from itertools import chain
 from pathlib import Path
 from typing import IO
 
-from ._parallel import ordered_map
+from ._parallel import ordered_map, worker_count
 from .sources import MIB, copy_hash, digest
 
 MAX_LINE = 256 * 1024
@@ -180,9 +180,10 @@ def _records(
 
 
 def snapshot(
-    venv: Path, output: Path, workers: int = 1, *, resume: bool = False
+    venv: Path, output: Path, workers: int | None = None, *, resume: bool = False
 ) -> str:
     """Stream a resumable inventory and expose only a completed reference."""
+    jobs = worker_count(workers)
     root = _locations(venv, output)
     if output.exists():
         raise FileExistsError("Choose a new filename for each approved baseline")
@@ -204,9 +205,9 @@ def snapshot(
                 sha.update(line)
                 file.write(line)
 
-            write({"wheel-recipes-inventory": 1})
+            write({"venv-recipes-inventory": 1})
             count = 0
-            for key, value in _records(root, work, workers, resume):
+            for key, value in _records(root, work, jobs, resume):
                 write([key, value])
                 count += 1
             write({"complete": count})
@@ -219,7 +220,10 @@ def snapshot(
 
 
 def _reference(file: IO[bytes]) -> Iterator[tuple[str, str]]:
-    if file.readline(MAX_LINE + 1) != _line({"wheel-recipes-inventory": 1}):
+    if file.readline(MAX_LINE + 1) not in (
+        _line({"venv-recipes-inventory": 1}),
+        _line({"wheel-recipes-inventory": 1}),  # Original format before the rename.
+    ):
         raise ValueError("Invalid environment baseline")
     last: tuple[str, ...] | None = None
     count = 0
@@ -250,8 +254,9 @@ def _order(key: str) -> tuple[str, ...]:
     return () if key == "." else tuple(key.split("/"))
 
 
-def audit(venv: Path, baseline: Path, sha256: str, workers: int = 1) -> int:
+def audit(venv: Path, baseline: Path, sha256: str, workers: int | None = None) -> int:
     """Check all bytes from scratch, including files seen in past inventory runs."""
+    jobs = worker_count(workers)
     root = _locations(venv, baseline)
     if not baseline.is_file():
         raise ValueError("Expected a regular baseline file")
@@ -273,7 +278,7 @@ def audit(venv: Path, baseline: Path, sha256: str, workers: int = 1) -> int:
         expected = _reference(sealed)
         before = next(expected, None)
         count = 0
-        for path, _, value in ordered_map(_entry, _paths(root), workers):
+        for path, _, value in ordered_map(_entry, _paths(root), jobs):
             key = path.relative_to(root).as_posix()
             while before is not None and _order(before[0]) < _order(key):
                 difference("removed", before[0])

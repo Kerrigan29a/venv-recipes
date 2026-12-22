@@ -3,7 +3,7 @@
 The recipe pins the checksum file by digest. Verify the signature separately.
 """
 
-from wheel_recipes import Asset, LicenseSection, Package, Pin, Runtime
+from venv_recipes import Asset, LicenseSection, Package, Pin, Runtime
 
 version = "1.76.1"
 base = f"https://github.com/rclone/rclone/releases/download/v{version}"
@@ -21,6 +21,7 @@ def rclone(target: str) -> Asset:
 
 
 recipe = Package(
+    local_only=True,
     name="rclone-binary",
     version=version,
     revision=4,

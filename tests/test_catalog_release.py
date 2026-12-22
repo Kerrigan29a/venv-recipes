@@ -125,7 +125,7 @@ class CatalogReleaseTests(unittest.TestCase):
 
     def test_invalid_plan(self) -> None:
         for plan in (
-            ("wheel-recipes", VERSION, TARGETS),
+            ("venv-recipes", VERSION, TARGETS),
             ("../demo", VERSION, TARGETS),
             (PROJECT, "1.0\n", TARGETS),
             (PROJECT, VERSION, "linux_x86_64"),

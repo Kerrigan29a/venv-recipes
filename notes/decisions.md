@@ -14,14 +14,19 @@ Use Ruff with rules E4, E7, E9, F and I, double quotes and 88 columns. ty handle
 
 Keep development tools in the `dev` group. They are unnecessary for running the generator or the packaged commands. Use the same minimum Python target for all three checkers and separate runs for newer interpreter behavior.
 
-## Distribution and version policy
+## 22 December 2026 — Managers inside virtual environments
 
-Use one common generator, one distribution per upstream release family and one wheel per platform. Group commands that share resources and release together. Keep reviewed historical versions available. A packaging revision can use `.postN`. Two environments can select different versions without changing global shell state.
+**One distribution per upstream release family** still fits. The primary unit of installation is the virtual environment. One project can keep a selected SDK while another selects a different one. A global manager would add a shared registry, shared update policy and ownership questions when deleting one environment. Shipping several commands together still makes sense when they come from the same upstream release and share libraries.
 
-| Design | What a user can pin | Tradeoff |
-|---|---|---|
-| One download manager on PyPI | Manager and its Python dependencies | Requires a separate SDK catalog, artifact verification, installation state and cleanup |
-| Separate bundled wheels | Exact command or SDK version and full wheel hash | Requires storage, redistribution rights and testing across platforms |
-| A common generator producing separate wheels | Both the build tool and final wheel, independently | Requires maintenance of shared code and reviewed recipes |
+The generator now supports two kinds of package.
 
-The current implementation uses the third approach. A version manager can make sense for multiple simultaneous versions, restricted redistribution or large tools. For Lean, the [static index experiment](standards.md) retains installation and removal under the Python installer.
+| Kind | What the Python release identifies | What changes the native version | Storage cost |
+|---|---|---|---|
+| Bundled tool or SDK | One upstream version and packaging revision | Installing another wheel | Each published platform and revision stores another copy on the index |
+| Version manager | One launcher and release discovery policy | First use or an explicit selection inside the environment | One small Python wheel on the index, one extracted copy per selected version in the environment |
+
+Use the manager for the pilot. Keep the existing bundled distributions unchanged until their own providers and release evidence have been evaluated. The pilot treats stable as the producer's [latest full release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release). Switching is explicit after first use. A repository's files cannot change the active version. A fresh environment can use an approved SDK lock to avoid discovery entirely.
+
+The recipe contains the upstream repository, permitted redirects, per-host templates, command set, known naming exceptions, runtime settings and optional plugin. The engine owns release parsing, path validation, bounded transfers, hashing, activation and verification. Support another provider by adding a reviewed discovery and verification policy, with tests for that provider's release evidence. Avoid treating an arbitrary URL or script in release metadata as an instruction to fetch or run code.
+
+There are separate trust decisions for the manager wheel and the selected SDK. The first can be reviewed and reproduced before installation. The second can be pinned independently. A later upgrade of the Python package should never silently approve a new SDK. See [manager security](manager-security.md) for what an external lock adds.

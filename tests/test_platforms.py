@@ -12,12 +12,12 @@ from unittest.mock import patch
 
 from scripts.catalog import filenames
 from scripts.release import platforms
-from wheel_recipes import Asset, Package, Pin
-from wheel_recipes.__main__ import main
-from wheel_recipes.build import build, native_package
-from wheel_recipes.platforms import index_platform, native_tag, wheel_platform
-from wheel_recipes.sources import digest, download
-from wheel_recipes.verify import verify
+from venv_recipes import Asset, Package, Pin
+from venv_recipes.__main__ import main
+from venv_recipes.build import build, native_package
+from venv_recipes.platforms import index_platform, native_tag, wheel_platform
+from venv_recipes.sources import digest, download
+from venv_recipes.verify import verify
 
 
 class PlatformTests(unittest.TestCase):
@@ -145,8 +145,8 @@ class PlatformTests(unittest.TestCase):
         def run(*args: str) -> str:
             output = io.StringIO()
             with (
-                patch.object(sys, "argv", ["wheel-recipes", *args]),
-                patch("wheel_recipes.__main__.load", return_value=self.package),
+                patch.object(sys, "argv", ["venv-recipes", *args]),
+                patch("venv_recipes.__main__.load", return_value=self.package),
                 redirect_stdout(output),
             ):
                 main()

@@ -15,12 +15,12 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.response import addinfourl
 
-from wheel_recipes import Asset, LicenseSection, Package, Pin
-from wheel_recipes.archives import zstd_module
-from wheel_recipes.build import build
-from wheel_recipes.sources import MIB, digest, license_excerpt, lookup, members
-from wheel_recipes.verify import verify
-from wheel_recipes.wheel import record
+from venv_recipes import Asset, LicenseSection, Package, Pin
+from venv_recipes.archives import zstd_module
+from venv_recipes.build import build
+from venv_recipes.sources import MIB, digest, license_excerpt, lookup, members
+from venv_recipes.verify import verify
+from venv_recipes.wheel import record
 
 PLATFORM = "macosx_13_0_x86_64"
 BASE = "https://github.com/acme/demo/releases/download/v1.2.3/"
@@ -281,10 +281,9 @@ class Tests(unittest.TestCase):
     def test_cli_build_and_verify_without_recipe(self) -> None:
         script = self.root / "recipe.py"
         script.write_text(
-            "from wheel_recipes import Package, Pin, Asset\n"
-            f"recipe = {self.package!r}\n"
+            f"from venv_recipes import Package, Pin, Asset\nrecipe = {self.package!r}\n"
         )
-        cli = [sys.executable, "-B", "-m", "wheel_recipes"]
+        cli = [sys.executable, "-B", "-m", "venv_recipes"]
         subprocess.run(
             cli
             + [

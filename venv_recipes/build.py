@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import SDK, Asset, Package, filename
 from .archives import tar_reader
-from .downloader import render_downloader
+from .manager import render_manager
 from .platforms import native_tag
 from .runtime import description, runtime_files, upstream_link
 from .sdk import build_sdk
@@ -48,7 +48,7 @@ def render(
     command = f"{stem}.data/scripts/{asset.command}"
     if package.runtime:
         command = (
-            f"{stem}.data/data/share/wheel-recipes/{package.name}/bin/{asset.command}"
+            f"{stem}.data/data/share/venv-recipes/{package.name}/bin/{asset.command}"
         )
 
     license_file: dict[str, object] = {
@@ -103,7 +103,7 @@ def render(
         f"{info}/licenses/LICENSE": license_data,
         f"{info}/METADATA": metadata.encode(),
         f"{info}/WHEEL": (
-            "Wheel-Version: 1.0\nGenerator: wheel-recipes/1\nRoot-Is-Purelib: false\n"
+            "Wheel-Version: 1.0\nGenerator: venv-recipes/1\nRoot-Is-Purelib: false\n"
             f"Tag: {tag}\n"
         ).encode(),
         f"{info}/upstream.json": (
@@ -127,7 +127,7 @@ def native_package(package: Package, selector: str) -> Package:
         targets={tag: package.archives[selector]},
         archives={},
         local_only=True,
-        downloader=None,
+        manager=None,
     )
 
 
@@ -135,7 +135,7 @@ def build(
     package: Package, platforms: Sequence[str], directory: Path | None, output: Path
 ) -> Iterator[tuple[Path, str]]:
     if list(platforms) == ["any"]:
-        name, wheel = render_downloader(package)
+        name, wheel = render_manager(package)
         output.mkdir(parents=True, exist_ok=True)
         with (output / name).open("xb") as file:
             file.write(wheel)

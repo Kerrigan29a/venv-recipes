@@ -5,6 +5,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
+from ._manager import Manager as Manager
+from ._manager import SDKTemplate as SDKTemplate
+from ._releases import GitHubReleases as GitHubReleases
 from .archives import TAR_SUFFIXES
 from .platforms import is_windows, wheel_platform
 from .policy import Runtime as Runtime
@@ -109,29 +112,11 @@ class SDK:
 
 
 @dataclass(frozen=True)
-class Downloader:
-    """Publish a Python bootstrapper for pinned SDKs instead of bundling them."""
-
-    receipts: Mapping[str, str]
-    redirect_hosts: tuple[str, ...] = ()
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.receipts, Mapping):
-            raise ValueError("Expected receipt hashes by platform")
-        for value in self.receipts.values():
-            require("[0-9a-f]{64}", value, "receipt SHA-256")
-        if not isinstance(self.redirect_hosts, tuple):
-            raise ValueError("Expected a tuple of allowed redirect hosts")
-        for host in self.redirect_hosts:
-            require(r"[a-z0-9]+(?:[.-][a-z0-9]+)*", host, "redirect host")
-
-
-@dataclass(frozen=True)
 class Package:
     name: str
     version: str
     license: str
-    targets: Mapping[str, Asset | SDK]
+    targets: Mapping[str, Asset | SDK] = field(default_factory=dict)
     checksums: Pin | None = None
     signature: Pin | None = None
     revision: int = 0
@@ -140,7 +125,7 @@ class Package:
     local_only: bool = False
     archives: Mapping[str, Asset | SDK] = field(default_factory=dict)
     release_url: str | None = None
-    downloader: Downloader | None = None
+    manager: Manager | None = None
 
     def __post_init__(self) -> None:
         require(r"[a-z0-9]+(-[a-z0-9]+)*", self.name, "distribution name")
@@ -166,29 +151,36 @@ class Package:
                 self.release_url,
                 "release URL",
             )
-        if self.downloader is not None:
-            if not isinstance(self.downloader, Downloader):
-                raise ValueError("Expected a Downloader declaration")
-            if not self.runtime or not self.release_url:
-                raise ValueError("Downloaders require a runtime and release URL")
-            if not self.targets or not all(
-                isinstance(target, SDK) for target in self.targets.values()
+        if self.manager is not None:
+            if not isinstance(self.manager, Manager):
+                raise ValueError("Expected a Manager declaration")
+            if not self.runtime:
+                raise ValueError("Managers require a runtime")
+            if (
+                self.targets
+                or self.archives
+                or self.checksums
+                or self.signature
+                or self.release_url
             ):
-                raise ValueError("Downloaders require pinned SDK targets")
-            if self.downloader.receipts.keys() != self.targets.keys():
-                raise ValueError("Each SDK target needs a receipt digest")
-            for target in self.targets.values():
-                if isinstance(target, SDK) and f"{self.name}-fetch" in map(
-                    str.casefold, target.commands
-                ):
-                    raise ValueError("Command conflicts with download entry point")
+                raise ValueError(
+                    "Managers derive downloads and the release URL from their source"
+                )
+            reserved = {self.name, f"{self.name}-clean"}
+            for tag, template in self.manager.targets.items():
+                if not wheel_platform(tag):
+                    raise ValueError("Invalid manager platform tag")
+                if reserved.intersection(map(str.casefold, template.commands)):
+                    raise ValueError(
+                        "Command conflicts with manager or cleanup entry point"
+                    )
         if self.checksums is not None and not isinstance(self.checksums, Pin):
             raise ValueError("Expected a Pin for checksums")
         if self.signature is not None and (
             not isinstance(self.signature, Pin) or not self.checksums
         ):
             raise ValueError("A signature must refer to a pinned checksum list")
-        if not self.targets and not self.archives:
+        if not self.targets and not self.archives and not self.manager:
             raise ValueError("At least one target is required")
         if self.runtime is not None and not isinstance(self.runtime, Runtime):
             raise ValueError("Expected a Runtime declaration")
