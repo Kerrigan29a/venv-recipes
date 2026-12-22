@@ -1,0 +1,8 @@
+{
+  "format": "venv-recipes-sdk-1",
+  "platform": "macosx_15_0_x86_64",
+  "receipt_sha256": "6f5a80919f8698edc656f6495f6d3269f7429d89b356599db51bf21d16f4a523",
+  "sha256": "e87e6578a46f1f4fc6c47f06cc998b738c6ef4499ead8409f1a85fef63386213",
+  "url": "https://github.com/rclone/rclone/releases/download/v1.76.1/rclone-v1.76.1-osx-amd64.zip",
+  "version": "1.76.1"
+}

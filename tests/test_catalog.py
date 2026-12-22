@@ -24,6 +24,16 @@ def load_tests(
 
 
 class CatalogTests(unittest.TestCase):
+    def test_reference_locks_match_their_recipe_and_path(self) -> None:
+        for path in sorted(RECIPES.glob("*/locks/*/*.json")):
+            with self.subTest(lock=path.relative_to(RECIPES)):
+                manager = load(path.parents[2]).manager
+                assert manager is not None
+                self.assertIn(path.stem, manager.targets)
+                target = manager.read_lock(path.stem, path)
+                self.assertEqual(target.version, path.parent.name)
+                self.assertIsNotNone(target.receipt_sha256)
+
     def test_distribution_names_are_unique(self) -> None:
         # A PR can change just one recipe and collide with an unchanged one.
         owners: dict[str, Path] = {}

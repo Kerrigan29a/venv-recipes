@@ -1,48 +1,76 @@
-# Go · go-toolchain
+# Go · venv-go
 
-Unofficial redistribution of Go 1.27.5. A normal pip or uv installation skips upstream verification.
+This unofficial Python package manages [Go releases](https://go.dev/dl/) in a virtual environment. The wheel contains the manager and launchers. **The first tool invocation downloads the complete Go toolchain, including `go`, `gofmt`, the standard library and build tools** for the current host. It selects the latest stable version unless you choose one first. The environment keeps that selection until you change it.
 
-The [Go distribution](https://go.dev/dl/#go1.27.5) includes go, gofmt, the standard library and build tools. Check the [minimum OS requirements](https://go.dev/wiki/MinimumRequirements).
+## Install
 
-The recipe covers all 39 toolchain archives. The fixed wheels cover macOS on x86-64 and ARM64, Windows on x86, x86-64 and ARM64, and Linux on x86, x86-64, ARMv6, ARM64, ppc64, ppc64le, RISC-V 64, s390x and LoongArch64. The Linux launchers and compiler tools are statically linked. Cgo still needs suitable system libraries and a C compiler.
+Use Python 3.9 or newer. This manager uses only the standard library. The package version identifies the manager, independently of Go releases.
 
-The 25 additional downloads cover AIX, DragonFly BSD, FreeBSD, NetBSD, OpenBSD, illumos, Solaris, Plan 9 and Linux MIPS in both byte orders. Use `python -m venv_recipes targets recipes/go` to list selectors. The [archive guide](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/recipes.md#upstream-archives) explains how to fetch a verified download or build a local wheel on a matching host.
-
-**Local builds only.** This project has retired the previous index distribution and released its name. Do not install this package by name from an index. Use a reviewed checkout and an explicit wheel path.
-
-## Build and verify before installing
-
-Use a reviewed copy of [Venv Recipes](https://github.com/Kerrigan29a/venv-recipes/blob/main/README.md) with Python 3.11 or newer. Run from the repository root with a fresh output directory. This example targets macOS Intel. See the [recipe](https://github.com/Kerrigan29a/venv-recipes/blob/main/recipes/go/recipe.py) for all archive names, pins and platform tags.
-
-```bash
-python3.14 -m venv_recipes build recipes/go --platform macosx_13_0_x86_64 --out-dir dist/new
-wheel=dist/new/go_toolchain-1.27.5.post4-py3-none-macosx_13_0_x86_64.whl
+```sh
+uv venv .venv
+source .venv/bin/activate
+uv --no-config pip install --default-index https://test.pypi.org/simple/ --only-binary=:all: --no-deps venv-go==0.1.0
+go version
 ```
 
-Add `--from-dir inputs` to reuse local originals with their exact filenames. For the [optional verification](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/security.md), obtain the original archive independently and put it in `inputs/`. Check the tar.gz digest against the [Go download catalog](https://go.dev/dl/?mode=json&include=all).
+On Windows, activate with `.\.venv\Scripts\Activate.ps1` in PowerShell. This example uses the [TestPyPI preview](https://test.pypi.org/project/venv-go/0.1.0/). Once the same release is available on PyPI, use `uv pip install --only-binary=:all: venv-go==0.1.0`. Keep the two indexes separate.
 
-The runtime digest below covers the distribution name, launcher settings and any plugin source. Get it from an independently reviewed copy of this recipe before trusting a downloaded wheel.
+Installing by name trusts the Python wheel. For a pinned installation, obtain [requirements.txt](https://github.com/Kerrigan29a/venv-recipes/blob/main/recipes/go/requirements.txt) from a reviewed commit matching this release. In the install command, replace `venv-go==0.1.0` with `--require-hashes -r requirements.txt` **before running any package code**.
 
-```bash
-python3.14 -m venv_recipes verify "$wheel" \
-  --archive inputs/go1.27.5.darwin-amd64.tar.gz \
-  --runtime-sha256 a8fb93900d403e41d38fafdb57be61430c7afc5b863dfb861facdcf5605b7e63 \
-  --readme recipes/go/README.md \
-  --sdk go,gofmt --sha256 830cfc7aa9cac957f03908131bee2a0e0e5d5b22f1596e2b5dcdd8740e1ee597 \
-  --requirements dist/new/go-verified.txt
+## Manage versions
 
-uv --offline --no-cache --no-python-downloads venv --python python3.14 .venv-go
-uv --offline --no-cache pip install --python .venv-go/bin/python \
-  --no-index --no-deps --require-hashes -r dist/new/go-verified.txt
-.venv-go/bin/go version
+```sh
+venv-go list
+venv-go list --all
+venv-go info 1.27.5
+venv-go use 1.27.5
+venv-go current
+venv-go check
+venv-go list --installed
+venv-go use stable
 ```
+
+`list` shows stable versions and `--all` includes previews. `info` prints the hash and download URL without installing the tool. `use` verifies the download before changing the active version. A failed upgrade leaves the previous selection active. Switch to an installed version offline with `use VERSION`. Preview removal of an inactive version with `remove VERSION` and add `--apply` to delete it.
+
+## Verify the download
+
+The manager takes the highest numeric release marked stable in the [official Go catalog](https://go.dev/dl/?mode=json&include=all). Release candidates and betas require an explicit choice. Use versions without the leading `go`. The archive must have the expected filename for this release and host. Its SHA-256 must match the published value or, for an older file without one, a digest you approve independently.
+
+Go publishes the catalog and the downloads. If both were compromised, a matching hash could still authorize a malicious SDK. Keep an independently approved hash or lock for repeatable builds.
+
+The manager checks the complete archive before extraction. It verifies the requested executable on each launch. `venv-go check` verifies all installed files for the active version. Set `VENV_RECIPES_VERIFY_SDK=1` for a full check on every launch.
+
+For a stronger first install, use `venv-go use 1.27.5 --sha256 "$APPROVED_SHA256"` or a trusted [platform-specific lock](https://github.com/Kerrigan29a/venv-recipes/tree/main/recipes/go/locks/1.27.5/). Review the lock independently, save it outside the environment as `tool.lock.json` and run these commands before launching the tool.
+
+```sh
+venv-go use --lock tool.lock.json
+venv-go check --lock tool.lock.json
+```
+
+Add `--archive PATH` to the first command for an offline install. `venv-go lock` verifies an existing installation and prints its lock. This records what you observed. See [independent verification](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/security.md#verify-the-sdk) to derive a lock from a trusted archive.
+
+To reconstruct the manager itself before installation, use a trusted generator and matching README with the downloaded wheel.
+
+```sh
+venv-recipes verify-manager venv_go-0.1.0-py3-none-any.whl --manifest-sha256 833546fcb185b3b46c8eacd961763d73daa653877281aafd45fcff87493ed60b --readme recipes/go/README.md
+```
+
+## Platforms and downloads
+
+Targets include macOS 13+ on Intel and Apple silicon, Windows on x86, x86-64 and ARM64, and Linux on x86, x86-64, ARMv6, ARM64, ppc64, ppc64le, RISC-V 64, s390x and LoongArch64. See the [Go platform requirements](https://go.dev/wiki/MinimumRequirements). Cgo also needs suitable system libraries and a compiler.
+
+The manager selects from 14 host targets. The [generator](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/recipes.md#upstream-archives) can fetch 25 further archives covering AIX, BSD, illumos, Solaris, Plan 9 and Linux MIPS.
+
+At 1.27.5, the macOS and Linux x86-64 and ARM64 archives and the Windows x86-64 archive were about 64–76 MiB. Allow additional space for extraction and installed versions. Retry an interrupted download with the same command. The manager keeps partial files under `cache/downloads` by SHA-256, requests missing bytes when supported and checks the whole file again. Set `VENV_RECIPES_OFFLINE=1` to disable network access by the manager. The native tool can still use the network.
 
 ## Storage and cleanup
 
-Install in a virtual environment and run `go env GOROOT GOPATH GOMODCACHE GOCACHE GOENV GOTMPDIR GOTELEMETRYDIR`. The packaged Go SDK and gofmt use `GOTOOLCHAIN=local`. Under `var/venv-recipes/go-toolchain/`, installed programs use `data/go/bin` by default, downloads use `cache/mod`, builds use `cache/build`, temporary files use `tmp` and saved settings use `config/env`. Local telemetry uses `state/telemetry` via Go's internal `TEST_TELEMETRY_DIR` setting.
+Paths below are relative to `<venv>/var/venv-recipes/venv-go/`. Each release has its own `versions/<version>/tree`. Set `VENV_RECIPES_USE_SYSTEM=1` for one invocation with ordinary storage settings.
 
-[Ordinary Go defaults](https://pkg.go.dev/cmd/go#hdr-Environment_variables) include `~/go`, the OS cache directory under `go-build`, and the user configuration directory under `go` for settings and [telemetry](https://go.dev/doc/telemetry). Set `VENV_RECIPES_USE_SYSTEM=1` for ordinary storage. The packaged toolchain stays selected.
+Inspect the active settings with `go env GOROOT GOTOOLCHAIN GOPATH GOMODCACHE GOCACHE GOENV GOTMPDIR GOTELEMETRYDIR`. The launcher sets `GOROOT` to the selected installation and [`GOTOOLCHAIN=local`](https://go.dev/doc/toolchain). A project cannot silently download and select a different Go toolchain. Select one explicitly if a project needs a newer version.
 
-Project files such as `go.mod`, `go.sum`, `go.work.sum`, vendored packages, explicit outputs, test data and files written by programs you run can remain outside the environment. The cleaner keeps those files. Back up any installed tools you want to keep before removing all state.
+The launcher clears inherited `GOBIN` so installed tools normally use `data/go/bin` under the private `GOPATH`. Modules use `cache/mod`, builds use `cache/build`, temporary files use `tmp` and saved settings use `config/env`. The launcher directs [local telemetry](https://go.dev/doc/telemetry) to `state/telemetry` via Go's internal `TEST_TELEMETRY_DIR` setting. The [ordinary defaults](https://pkg.go.dev/cmd/go#hdr-Environment_variables) include `~/go`, the OS build cache and the user configuration directory. System mode still enforces the selected toolchain.
 
-Stop the tool first. Use `go-toolchain-clean` to preview cache and temporary paths. Add `--apply` to delete them. Use `--all --apply` only if you intend to delete the entire private configuration, credentials, data and inventories for this package. See [cleanup and limits](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/storage.md).
+Module downloads, C compilers, tests and programs you run have their own trust and storage behavior. The cleaner leaves project files such as `go.mod`, `go.sum`, `go.work.sum`, vendored code, explicit outputs and test data alone. Back up tools you want to keep before removing all state.
+
+Stop all installations and running tools first. Use `venv-go-clean` to preview cache and temporary paths and `venv-go-clean --apply` to clear them. Use `venv-go-clean --all --apply` only to delete all private versions, configuration and data for this tool. See [cleanup and limits](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/storage.md).

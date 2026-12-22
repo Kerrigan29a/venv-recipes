@@ -49,6 +49,15 @@ class ReleasesTests(unittest.TestCase):
     def setUp(self) -> None:
         self.enterContext(patch.dict(os.environ, VENV_RECIPES_OFFLINE="0"))
 
+    def test_upstream_version_spelling_is_preserved(self) -> None:
+        with patch.object(GitHubReleases, "_read", return_value=record("1.09")) as read:
+            release = SOURCE.resolve("1.09")
+            read.assert_called_once_with("/tags/v1.09")
+            self.assertIn("demo-1.09.tar.gz", release.assets)
+            self.assertIn("/v1.09/", POLICY.resolve(TAG, release).url)
+            with self.assertRaises(ValueError):
+                SOURCE.resolve("1.9")
+
     def test_upstream_stable_is_not_inferred_from_order(self) -> None:
         for selector, path in [("stable", "/latest"), ("2.10.0", "/tags/v2.10.0")]:
             url = API + path
@@ -87,7 +96,7 @@ class ReleasesTests(unittest.TestCase):
                 SOURCE.resolve("3.0.0")
 
     def test_release_pages_are_bounded_and_deduplicated(self) -> None:
-        first = [record(f"1.0.{i}") for i in range(100)]
+        first = [record(f"1.0.{i}") for i in range(50)]
         second = [
             first[-1],
             record("1.2.0"),
@@ -95,10 +104,10 @@ class ReleasesTests(unittest.TestCase):
             record(tag_name="nightly"),
         ]
         with patch.object(GitHubReleases, "_read", side_effect=[first, second]) as read:
-            self.assertEqual(len(list(SOURCE.releases())), 101)
+            self.assertEqual(len(list(SOURCE.releases())), 51)
             self.assertEqual(
                 read.call_args_list,
-                [call("?per_page=100&page=1"), call("?per_page=100&page=2")],
+                [call("?per_page=50&page=1"), call("?per_page=50&page=2")],
             )
         with (
             patch("venv_recipes._releases.MAX_PAGES", 1),

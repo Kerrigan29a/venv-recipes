@@ -10,7 +10,14 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from venv_recipes import GitHubReleases, Manager, Package, Runtime, SDKTemplate
+from venv_recipes import (
+    BinaryTemplate,
+    GitHubReleases,
+    Manager,
+    Package,
+    Runtime,
+    SDKTemplate,
+)
 from venv_recipes.integrity import audit, snapshot
 from venv_recipes.manager import render_manager
 from venv_recipes.sources import digest
@@ -23,13 +30,14 @@ class InstalledManagerTests(unittest.TestCase):
         if older := os.environ.get("VENV_RECIPES_TEST_PYTHON"):
             interpreters.append(older)
         for interpreter in interpreters:
-            with (
-                self.subTest(python=interpreter),
-                tempfile.TemporaryDirectory() as work,
-            ):
-                self.exercise(Path(work).resolve(), interpreter)
+            for single_command in (False, True):
+                with (
+                    self.subTest(python=interpreter, single_command=single_command),
+                    tempfile.TemporaryDirectory() as work,
+                ):
+                    self.exercise(Path(work).resolve(), interpreter, single_command)
 
-    def exercise(self, root: Path, interpreter: str) -> None:
+    def exercise(self, root: Path, interpreter: str, single_command: bool) -> None:
         tag = {
             "linux": "linux_x86_64",
             "darwin": "macosx_13_0_x86_64",
@@ -37,11 +45,21 @@ class InstalledManagerTests(unittest.TestCase):
         }.get(sys.platform)
         if not tag:
             self.skipTest("Host outside the fixture targets")
-        template = SDKTemplate("demo-{version}.zip", "demo-{version}", ("demo",))
+
+        def template(platform: str) -> SDKTemplate | BinaryTemplate:
+            if single_command:
+                command = "demo.exe" if platform.startswith("win") else "demo"
+                return BinaryTemplate(
+                    "demo-{version}.zip",
+                    "demo-{version}/bin/" + command,
+                    "demo-{version}/LICENSE",
+                )
+            return SDKTemplate("demo-{version}.zip", "demo-{version}", ("demo",))
+
         manager = Manager(
             GitHubReleases("example/tool"),
             {
-                platform: template
+                platform: template(platform)
                 for platform in (
                     "linux_x86_64",
                     "linux_aarch64",
@@ -136,10 +154,12 @@ class InstalledManagerTests(unittest.TestCase):
         pin = snapshot(venv, baseline, 2)
         audit(venv, baseline, pin, 4)
         folder = venv / "var" / "venv-recipes" / package.name
-        library = folder / "versions/2.0.0/tree/lib/file"
-        library.write_bytes(b"Changed")
+        tree = folder / "versions/2.0.0/tree"
+        self.assertEqual((tree / "lib/file").exists(), not single_command)
+        changed = "LICENSE" if single_command else "lib/file"
+        (tree / changed).write_bytes(b"Changed")
         self.assertIn("SDK files", run(manager_cli, "check", ok=False))
-        with self.assertRaisesRegex(ValueError, "lib/file"):
+        with self.assertRaisesRegex(ValueError, changed):
             audit(venv, baseline, pin)
         run(clean, "--all", "--apply")
         self.assertFalse(folder.exists())

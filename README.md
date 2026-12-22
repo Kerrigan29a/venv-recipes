@@ -1,6 +1,8 @@
 # Venv Recipes
 
-Venv Recipes packages precompiled command-line tools and SDKs for Python virtual environments. Each environment gets its own tools, settings and caches. Removing it also removes the files kept there. A recipe can bundle a verified upstream release in native wheels or publish a small Python version manager. A manager downloads the right SDK on first use. It defaults to the latest stable release and keeps your choice in the virtual environment until you change it.
+Venv Recipes turns precompiled tools and SDKs into Python packages for virtual environments. Each project can have its own versions, settings and caches. Deleting the environment removes the files kept there.
+
+The catalog publishes a small version manager for each tool. On first use it selects the latest stable release for your platform, downloads it from the official project and checks its SHA-256 before extraction. It keeps that version until you ask to change it. New upstream releases that follow the same naming and verification rules need no new wheel.
 
 **[Browse the recipe catalog](recipes/README.md)** for package names, supported platforms and tool-specific instructions. Where PyPI cannot host a wheel, you can [fetch a verified upstream archive or build locally](docs/recipes.md#upstream-archives).
 
@@ -27,6 +29,19 @@ python -m pip install --index-url https://test.pypi.org/simple/ --only-binary=:a
 ```
 
 [TestPyPI](https://packaging.python.org/en/latest/guides/using-testpypi/) is temporary and independent of PyPI. A name can belong to different people on the two indexes. Keep them separate and check that your installer has no extra indexes configured.
+
+## Choose a version
+
+The package version identifies the manager. Use its distribution name as a command to control the upstream version. You can run the original tool directly to accept the default.
+
+```sh
+"<package>" list                 # Show stable releases
+"<package>" info                 # Inspect the latest archive URL and SHA-256
+"<package>" use "<tool-version>" # Install or switch to an exact release
+"<package>" current              # Show the selected version offline
+"<package>" check                # Check all files of the selected installation
+"<package>" use stable           # Update explicitly
+```
 
 These packages are unofficial. You can [verify the wheel before installing it](docs/security.md). A normal `pip` or `uv` install skips that comparison. Managers verify the archive SHA-256 before extraction. For repeatable installs, [keep an independently approved SDK lock](docs/security.md#verify-the-sdk).
 

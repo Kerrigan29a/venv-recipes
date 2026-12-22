@@ -12,7 +12,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import IO
 
-from . import SDK, Asset, LicenseSection, Package, Pin, filename
+from . import SDK, Asset, Package, Pin, filename
+from ._binary import license_excerpt as license_excerpt
 from ._sdk_tree import MAX_SDK, Reader, tar_member
 from ._sdk_tree import MIB as MIB
 from ._sdk_tree import bounded as bounded
@@ -124,29 +125,6 @@ def download(
         for dest, _ in files:
             os.link(Path(temp) / dest.name, dest)
     return files
-
-
-def license_excerpt(document: bytes, section: LicenseSection) -> bytes:
-    """Select whole lines without changing the original bytes or line endings."""
-    first = section.heading.encode("ascii")
-    last = section.next_heading.encode("ascii")
-    offsets: dict[bytes, int] = {}
-    offset = 0
-    for line in io.BytesIO(document):
-        heading = line.rstrip(b"\r\n")
-        if heading in (first, last):
-            if heading in offsets:
-                raise ValueError("Duplicate license heading")
-            offsets[heading] = offset
-        offset += len(line)
-    if first not in offsets or last not in offsets or offsets[first] >= offsets[last]:
-        raise ValueError("Missing or out-of-order license headings")
-    if offsets[last] - offsets[first] > MIB:
-        raise ValueError("License section exceeds 1 MiB")
-    excerpt = document[offsets[first] : offsets[last]]
-    if not excerpt[len(first) :].strip():
-        raise ValueError("Empty license section")
-    return excerpt
 
 
 def members(asset: Asset, archive: bytes) -> tuple[bytes, bytes]:

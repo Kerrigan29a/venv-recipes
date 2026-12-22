@@ -1,0 +1,8 @@
+{
+  "format": "venv-recipes-sdk-1",
+  "platform": "macosx_13_0_arm64",
+  "receipt_sha256": "cab3129664175bb13ec32e2d8292b0be137ced5b4ad687186292358d7594f975",
+  "sha256": "fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0",
+  "url": "https://go.dev/dl/go1.27.5.darwin-arm64.tar.gz",
+  "version": "1.27.5"
+}

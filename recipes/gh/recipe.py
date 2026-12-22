@@ -1,28 +1,20 @@
-"""Package GitHub CLI from archives pinned by the release checksum list.
+"""Install one verified GitHub CLI executable and its license per release."""
 
-Windows ZIPs contain bin/gh.exe directly under the archive root.
-The runtime redirects GitHub CLI state and leaves the system keychain alone.
-"""
-
-from venv_recipes import Asset, Package, Pin, Runtime
-
-version = "2.108.0"
-base = f"https://github.com/cli/cli/releases/download/v{version}"
+from venv_recipes import BinaryTemplate, GitHubReleases, Manager, Package, Runtime
 
 
-def gh(target: str) -> Asset:
-    stem = f"gh_{version}_{target}"
+def gh(target: str) -> BinaryTemplate:
+    stem = "gh_{version}_" + target
     if target.startswith("windows"):
-        return Asset(f"{base}/{stem}.zip", "bin/gh.exe", "LICENSE")
+        return BinaryTemplate(f"{stem}.zip", "bin/gh.exe", "LICENSE")
     ext = "tar.gz" if target.startswith("linux") else "zip"
-    return Asset(f"{base}/{stem}.{ext}", f"{stem}/bin/gh", f"{stem}/LICENSE")
+    return BinaryTemplate(f"{stem}.{ext}", f"{stem}/bin/gh", f"{stem}/LICENSE")
 
 
 recipe = Package(
-    local_only=True,
-    name="gh-binary",
-    version=version,
-    revision=4,
+    name="venv-gh",
+    version="0.1.0",
+    license="MIT",
     runtime=Runtime(
         directories={"GH_CONFIG_DIR": "config/gh"},
         variables={
@@ -32,20 +24,19 @@ recipe = Package(
         },
         cleanup_notice="Log out of gh before removing settings. OS keychain entries are separate.",
     ),
-    license="MIT",
-    checksums=Pin(
-        f"{base}/gh_{version}_checksums.txt",
-        "4fd0bf8b248d6a2c9f8a2701af24241e577d0995c5bba6cdcc2e4cf81ed13cac",
+    manager=Manager(
+        source=GitHubReleases("cli/cli", checksums="gh_{version}_checksums.txt"),
+        redirect_hosts=("release-assets.githubusercontent.com",),
+        targets={
+            "manylinux_2_17_i686": gh("linux_386"),
+            "manylinux_2_17_x86_64": gh("linux_amd64"),
+            "manylinux_2_17_aarch64": gh("linux_arm64"),
+            "linux_armv6l": gh("linux_armv6"),
+            "macosx_13_0_x86_64": gh("macOS_amd64"),
+            "macosx_13_0_arm64": gh("macOS_arm64"),
+            "win32": gh("windows_386"),
+            "win_amd64": gh("windows_amd64"),
+            "win_arm64": gh("windows_arm64"),
+        },
     ),
-    targets={
-        "manylinux_2_17_i686": gh("linux_386"),
-        "manylinux_2_17_x86_64": gh("linux_amd64"),
-        "manylinux_2_17_aarch64": gh("linux_arm64"),
-        "linux_armv6l": gh("linux_armv6"),
-        "macosx_13_0_x86_64": gh("macOS_amd64"),
-        "macosx_13_0_arm64": gh("macOS_arm64"),
-        "win32": gh("windows_386"),
-        "win_amd64": gh("windows_amd64"),
-        "win_arm64": gh("windows_arm64"),
-    },
 )

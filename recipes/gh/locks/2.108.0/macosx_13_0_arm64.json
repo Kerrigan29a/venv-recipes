@@ -1,0 +1,8 @@
+{
+  "format": "venv-recipes-sdk-1",
+  "platform": "macosx_13_0_arm64",
+  "receipt_sha256": "cd81bc25c405c7ec08b86772ad78d6fffbcbffcd95a1e36e9dec5d9697b6d5d8",
+  "sha256": "1d64e18a3b08c9c22109179b4c7e71efee59851afdcf36a67f0dbedbb77dc509",
+  "url": "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_macOS_arm64.zip",
+  "version": "2.108.0"
+}

@@ -53,7 +53,7 @@ The generator copies internal tar links as files, normalizes modes to 0644 or 07
 
 ## SDK managers
 
-Choose this model for an SDK that should stay on its producer's release service. The distribution version tracks the Python manager. The recipe describes where to discover upstream versions and how to select their assets. A new upstream release that follows those rules needs no recipe edit or PyPI upload.
+Choose a manager for a command or complete SDK that should stay on its producer's release service. The distribution version tracks the Python manager. The recipe describes where to discover upstream versions and how to select their assets. A new upstream release that follows those rules needs no recipe edit or PyPI upload.
 
 ```python
 from venv_recipes import GitHubReleases, Manager, Package, Runtime, SDKTemplate
@@ -78,7 +78,22 @@ recipe = Package(
 )
 ```
 
-Use one template per OS and CPU. The current provider uses [GitHub Releases](https://docs.github.com/en/rest/releases/releases) and expects numeric versions with an optional prerelease suffix. The only supported placeholder is `{version}`. The provider constructs the exact HTTPS URL from the reviewed repository, tag prefix, version and filename. It rejects a conflicting URL or digest from the API. Specify any additional redirect hosts explicitly, without wildcards.
+Use one template per OS and CPU. The only placeholder is `{version}`. For each URL the provider combines a reviewed origin, tag prefix, version and filename. It rejects conflicting metadata. Specify any additional download redirect hosts explicitly, without wildcards.
+
+- `GitHubReleases("example/demo")` uses the project's [latest release](https://docs.github.com/en/rest/releases/releases) and excludes drafts and previews by default. To require a published checksum list for current releases, add `checksums="demo-{version}_checksums.txt"`. Both the list and the archive are checked against the available GitHub SHA-256 values. The named entry must match. Cleartext OpenPGP messages can supply the list. Authenticating the signature is a separate step.
+- `JSONReleases(url="https://example.org/dl/", index="https://example.org/dl/?all=1", tag_prefix="demo")` uses a JSON array of records with `version`, a boolean `stable` flag and `files`. Each archive record has `kind="archive"`, the matching `version`, a `filename` beginning with the tag and a dot, and a `sha256`. The highest numeric stable version wins regardless of index order. Compact `rcN`, `betaN` and hyphenated previews require an explicit choice.
+
+For a single command replace the SDK template with a `BinaryTemplate`. The manager installs the exact executable as `bin/demo` and the notice as `LICENSE`. Use `demo.exe` on Windows. The layout can include an optional `license_section=LicenseSection(...)` as for bundled command wheels. Only the two selected regular files reach the installed tree.
+
+```python
+from venv_recipes import BinaryTemplate
+
+linux = BinaryTemplate(
+    archive="demo-{version}-linux.zip",
+    binary="demo-{version}/bin/demo",
+    license_file="demo-{version}/LICENSE",
+)
+```
 
 Use `commands_since` for a tool introduced in a specific numeric release series, including its prereleases. List only the commands available on each host. If a tag reused a different release's archive name and root, declare a reviewed exception such as `asset_versions={"2.1.1": "2.1.0"}` on the manager. The tag and digest still belong to the requested release.
 
@@ -107,13 +122,13 @@ venv-recipes build recipes/demo --platform linux_x86_64 \
   --sdk-version 2.3.0 --sha256 "$ARCHIVE_SHA256" --from-dir inputs --out-dir dist/local
 ```
 
-Online, omit `--sdk-version` to use the current stable release. You can omit `--sha256` when the release supplies a digest. Local inputs require an exact version and SHA-256. A local bundled SDK wheel uses the distribution name with `-sdk` appended and the numeric upstream version. Install it in a separate environment because the command names overlap. The manager itself also supports exact prerelease versions. Use `--all` for all platforms of a numeric release with published digests.
+Online, omit `--sdk-version` to use the current stable release. You can omit `--sha256` when the release supplies a digest. Local inputs require an exact version and SHA-256. A local wheel uses the numeric upstream version and appends `-sdk` for a full SDK or `-binary` for a single command to the distribution name. Install it in a separate environment because the command names overlap. The manager itself also supports exact prerelease versions. Use `--all` for all managed targets of a numeric release with published digests.
 
 Interactive progress goes to standard error. Use `VENV_RECIPES_PROGRESS=off` to silence it. On Python 3.12+ with an independently installed and trusted `ansi_footer` module, `VENV_RECIPES_PROGRESS=ansi-footer` enables a live footer. This setting opts into running that module. The manager never installs a renderer and uses plain progress when it is absent. Redirected streams receive no progress output.
 
 ## Upstream archives
 
-Inventory each distinct precompiled OS and CPU combination in a release. When the same build comes in several formats, choose one official archive with verification evidence. For a bundled distribution, use `targets` for fixed wheel tags. For a manager, use [SDK templates](#sdk-managers). For releases that depend on the exact host OS version or CPU byte order, use a second mapping, `archives`, with selectors such as `freebsd-amd64`. Each value is an ordinary `Asset` or `SDK`. Both mappings share the same pins and runtime policy.
+Inventory each distinct precompiled OS and CPU combination in a release. When the same build comes in several formats, choose one official archive with verification evidence. Use `targets` for hosts that can be selected automatically. For other downloads use `archives` with selectors such as `freebsd-amd64`. A manager takes both mappings on `Manager` with [binary or SDK templates](#sdk-managers). Bundled recipes put the mappings on `Package` with fixed `Asset` or `SDK` values. Both mappings share the release and runtime policy.
 
 After [installing the generator](#build-locally), list the available selectors and save one original download in a fresh directory. These commands execute the trusted recipe. Set `PROJECT` and `SELECTOR` to the chosen directory name and selector.
 

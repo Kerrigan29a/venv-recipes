@@ -1,0 +1,8 @@
+{
+  "format": "venv-recipes-sdk-1",
+  "platform": "manylinux_2_17_aarch64",
+  "receipt_sha256": "197d7191d4e73b8a774054f157767643d275dba34b286a9c89cc33cc00c7ede1",
+  "sha256": "6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb",
+  "url": "https://go.dev/dl/go1.27.5.linux-arm64.tar.gz",
+  "version": "1.27.5"
+}

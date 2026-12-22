@@ -1,0 +1,8 @@
+{
+  "format": "venv-recipes-sdk-1",
+  "platform": "win_amd64",
+  "receipt_sha256": "8af79d9747084a79ea373daec312cb1278875ae5f989c8f4a40c726519bdc6e8",
+  "sha256": "fbf16c540c4c167fd0b55da15e52cd62ee47a36bdb54e3092583699eff301ef7",
+  "url": "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_windows_amd64.zip",
+  "version": "2.108.0"
+}

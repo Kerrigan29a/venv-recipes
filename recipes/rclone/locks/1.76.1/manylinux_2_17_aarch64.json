@@ -1,0 +1,8 @@
+{
+  "format": "venv-recipes-sdk-1",
+  "platform": "manylinux_2_17_aarch64",
+  "receipt_sha256": "3efdcb7527642088e1ec96c4178a3faa4d5ec9979e9c59d503aef6eb33791321",
+  "sha256": "3eef4b7ed3f71f9d8c37ab63939caafb35f61441819bb91c53b4ce5c1181c698",
+  "url": "https://github.com/rclone/rclone/releases/download/v1.76.1/rclone-v1.76.1-linux-arm64.zip",
+  "version": "1.76.1"
+}

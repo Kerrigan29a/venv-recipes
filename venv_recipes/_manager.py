@@ -8,8 +8,9 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from ._binary import BinaryLayout, LicenseSection
 from ._download import Target, host_key, private, select_host
-from ._releases import GitHubReleases, Release, exact_version, sha256
+from ._releases import GitHubReleases, JSONReleases, Release, exact_version, sha256
 from ._sdk_tree import bounded
 from .archives import TAR_SUFFIXES
 
@@ -53,12 +54,19 @@ class SDKTemplate:
                 "A template needs at least one command available in all releases"
             )
         for version in self.commands_since.values():
-            if "-" in exact_version(version):
+            if not re.fullmatch(r"[0-9.]+", exact_version(version)):
                 raise ValueError("Specify a numeric release series for commands")
 
     def commands_for(self, version: str) -> tuple[str, ...]:
         def series(value: str) -> tuple[int, ...]:
-            return tuple(map(int, exact_version(value).partition("-")[0].split(".")))
+            return tuple(
+                map(
+                    int,
+                    re.split(r"[-a-zA-Z]", exact_version(value), maxsplit=1)[0].split(
+                        "."
+                    ),
+                )
+            )
 
         return tuple(
             name
@@ -71,26 +79,118 @@ class SDKTemplate:
         return self.archive.replace("{version}", exact_version(version))
 
 
+def _pattern(value: str) -> str:
+    if not isinstance(value, str) or value.count("{version}") > 1:
+        raise ValueError("Invalid archive template")
+    return value.replace("{version}", "1")
+
+
 @dataclass(frozen=True)
-class Manager:
-    source: GitHubReleases
-    targets: Mapping[str, SDKTemplate]
-    redirect_hosts: tuple[str, ...] = ()
-    asset_versions: dict[str, str] = field(default_factory=dict)
+class BinaryTemplate:
+    """Pick an executable and a license from an archive of any supported layout."""
+
+    archive: str
+    binary: str
+    license_file: str
+    license_section: LicenseSection | None = None
 
     def __post_init__(self) -> None:
-        if not isinstance(self.source, GitHubReleases):
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._+-]*", _pattern(self.archive)):
+            raise ValueError("Invalid binary template")
+        if not self.archive.endswith((*TAR_SUFFIXES, ".zip")):
+            raise ValueError("Unsupported command archive format")
+        BinaryLayout(
+            _pattern(self.binary), _pattern(self.license_file), self.license_section
+        )
+        if "{version}" in self.binary.rsplit("/", 1)[-1]:
+            raise ValueError("A command name must stay constant")
+
+    @property
+    def commands(self) -> tuple[str, ...]:
+        return (self.binary.rsplit("/", 1)[-1].removesuffix(".exe"),)
+
+    def filename(self, version: str) -> str:
+        return self.archive.replace("{version}", exact_version(version))
+
+    def layout(self, version: str) -> BinaryLayout:
+        return BinaryLayout(
+            self.binary.replace("{version}", exact_version(version)),
+            self.license_file.replace("{version}", version),
+            self.license_section,
+        )
+
+
+def _templates(
+    items: dict[str, dict[str, object]],
+) -> dict[str, SDKTemplate | BinaryTemplate]:
+    result: dict[str, SDKTemplate | BinaryTemplate] = {}
+    for tag, spec in items.items():
+        archive = spec["archive"]
+        if not isinstance(archive, str):
+            raise ValueError("Invalid archive template")
+        if "binary" in spec:
+            binary, license_file = spec["binary"], spec["license_file"]
+            section = spec.get("license_section")
+            if not isinstance(binary, str) or not isinstance(license_file, str):
+                raise ValueError("Expected archive member names")
+            if section is not None and not isinstance(section, dict):
+                raise ValueError("Invalid license section")
+            result[tag] = BinaryTemplate(
+                archive,
+                binary,
+                license_file,
+                LicenseSection(**section) if section is not None else None,
+            )
+        else:
+            root, commands = spec["root"], spec["commands"]
+            since = spec["commands_since"]
+            if (
+                not isinstance(root, str)
+                or not isinstance(commands, list)
+                or not isinstance(since, dict)
+            ):
+                raise ValueError("Invalid SDK settings")
+            result[tag] = SDKTemplate(archive, root, tuple(commands), since)
+    return result
+
+
+@dataclass(frozen=True)
+class Manager:
+    source: GitHubReleases | JSONReleases
+    targets: Mapping[str, SDKTemplate | BinaryTemplate]
+    redirect_hosts: tuple[str, ...] = ()
+    asset_versions: dict[str, str] = field(default_factory=dict)
+    archives: Mapping[str, SDKTemplate | BinaryTemplate] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.source, (GitHubReleases, JSONReleases)):
             raise ValueError("Unsupported release provider")
         if not isinstance(self.targets, Mapping) or not self.targets:
             raise ValueError("Expected SDK templates by platform")
         hosts = set()
         for tag, sdk in self.targets.items():
-            if not isinstance(tag, str) or not isinstance(sdk, SDKTemplate):
+            if not isinstance(tag, str) or not isinstance(
+                sdk, (SDKTemplate, BinaryTemplate)
+            ):
                 raise ValueError("Expected a platform tag and SDK template")
+            if isinstance(sdk, BinaryTemplate) and tag.startswith(
+                "win"
+            ) != sdk.binary.endswith(".exe"):
+                raise ValueError("Incorrect executable suffix for platform")
             host = host_key(tag)
             if host in hosts:
                 raise ValueError(f"Ambiguous SDK selection for {host}")
             hosts.add(host)
+        if not isinstance(self.archives, Mapping):
+            raise ValueError("Expected additional archive templates")
+        for selector, spec in self.archives.items():
+            if (
+                not isinstance(selector, str)
+                or not re.fullmatch(r"[a-z0-9]+(?:[-_][a-z0-9]+)*", selector)
+                or selector in self.targets
+                or not isinstance(spec, (SDKTemplate, BinaryTemplate))
+            ):
+                raise ValueError("Invalid additional archive selector")
         if not isinstance(self.redirect_hosts, tuple):
             raise ValueError("Expected a tuple of allowed redirect hosts")
         for host in self.redirect_hosts:
@@ -105,58 +205,89 @@ class Manager:
             exact_version(version)
             exact_version(label)
 
+    @property
+    def schema(self) -> int:
+        """Keep the original wire format for plain GitHub SDK policies."""
+        if (
+            isinstance(self.source, JSONReleases)
+            or self.source.checksums
+            or self.archives
+            or any(
+                isinstance(v, BinaryTemplate) or k.startswith("manylinux_")
+                for k, v in self.targets.items()
+            )
+        ):
+            return 3
+        return 2
+
+    def template(self, tag: str) -> SDKTemplate | BinaryTemplate:
+        return self.targets[tag] if tag in self.targets else self.archives[tag]
+
     def filename(self, tag: str, version: str) -> str:
-        return self.targets[tag].filename(self.asset_versions.get(version, version))
+        return self.template(tag).filename(self.asset_versions.get(version, version))
 
     def host(self) -> str:
         return select_host({host_key(tag): tag for tag in self.targets})
 
     def settings(self) -> dict[str, object]:
-        return {
-            "github_releases": asdict(self.source),
+        spec: dict[str, object] = {
             "targets": {tag: asdict(sdk) for tag, sdk in self.targets.items()},
             "redirect_hosts": self.redirect_hosts,
             "asset_versions": self.asset_versions,
         }
+        if isinstance(self.source, GitHubReleases):
+            source = asdict(self.source)
+            if source["checksums"] is None:
+                del source["checksums"]
+            spec["github_releases"] = source
+        else:
+            spec["json_releases"] = asdict(self.source)
+        if self.archives:
+            spec["archives"] = {tag: asdict(sdk) for tag, sdk in self.archives.items()}
+        return spec
 
     @classmethod
     def from_settings(cls, settings: str) -> Manager:
-        doc = json.loads(settings)
+        doc = json.loads(settings, object_pairs_hook=_unique)
+        if ("github_releases" in doc) == ("json_releases" in doc):
+            raise ValueError("Expected exactly one release provider")
         return cls(
-            GitHubReleases(**doc["github_releases"]),
-            {
-                tag: SDKTemplate(
-                    spec["archive"],
-                    spec["root"],
-                    tuple(spec["commands"]),
-                    spec["commands_since"],
-                )
-                for tag, spec in doc["targets"].items()
-            },
+            GitHubReleases(**doc["github_releases"])
+            if "github_releases" in doc
+            else JSONReleases(**doc["json_releases"]),
+            _templates(doc["targets"]),
             tuple(doc["redirect_hosts"]),
             doc["asset_versions"],
+            _templates(doc.get("archives", {})),
         )
 
     def target(
         self, tag: str, version: str, digest: str, receipt: str | None = None
     ) -> Target:
         """Always reconstruct the download URL, paths and executable names locally."""
-        template = self.targets[tag]
+        template = self.template(tag)
         url = self.source.asset_url(version, self.filename(tag, version))
+        label = self.asset_versions.get(version, version)
+        if isinstance(template, BinaryTemplate):
+            layout = template.layout(label)
+            commands = template.commands
+            root = "payload"
+        else:
+            layout = None
+            commands = template.commands_for(version)
+            root = template.root.replace("{version}", label)
         executables = {
-            name: name + ".exe" if tag.startswith("win") else name
-            for name in template.commands_for(version)
+            name: name + ".exe" if tag.startswith("win") else name for name in commands
         }
         return Target(
             tag,
             url,
             sha256(digest),
-            template.root.replace(
-                "{version}", self.asset_versions.get(version, version)
-            ),
+            root,
             executables,
             version,
             sha256(receipt) if receipt is not None else None,
+            layout,
         )
 
     def resolve(

@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from recipes.lean.plugin import clean_project, lake_entries, ledger, run
+from venv_recipes import GitHubReleases, SDKTemplate
 from venv_recipes.loader import load
 
 
@@ -25,9 +26,11 @@ class PluginTests(unittest.TestCase):
         self.assertEqual(recipe.name, "venv-lean4")
         self.assertEqual(recipe.wheel_version, "0.1.0")
         self.assertFalse(recipe.targets)
+        assert isinstance(manager.source, GitHubReleases)
         self.assertEqual(manager.source.repository, "leanprover/lean4")
         self.assertEqual(len(manager.targets), 5)
         for tag, target in manager.targets.items():
+            assert isinstance(target, SDKTemplate)
             self.assertIn("{version}", target.archive)
             self.assertTrue(target.archive.endswith(".tar.zst"))
             self.assertEqual(

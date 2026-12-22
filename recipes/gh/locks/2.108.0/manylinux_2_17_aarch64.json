@@ -1,0 +1,8 @@
+{
+  "format": "venv-recipes-sdk-1",
+  "platform": "manylinux_2_17_aarch64",
+  "receipt_sha256": "fad338b6d49f1bf3458de9c7451d311a4cba3e4587de8b548481fc448f0c9fae",
+  "sha256": "46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466df02",
+  "url": "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_arm64.tar.gz",
+  "version": "2.108.0"
+}

@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import IO, Generator
 from urllib.parse import urlsplit
 
+from ._binary import BinaryLayout, selected_entries
 from ._parallel import ordered_map, worker_count
 from ._progress import Progress
 from ._sdk_tree import (
@@ -26,6 +27,7 @@ from ._sdk_tree import (
     MAX_SDK,
     MAX_TREE,
     MIB,
+    Entry,
     Reader,
     archive_entries,
     bounded,
@@ -47,6 +49,7 @@ class Target:
     executables: dict[str, str]
     version: str
     receipt_sha256: str | None = None
+    layout: BinaryLayout | None = None
 
     def lock(self) -> dict[str, str]:
         """Only fully measured installations can be exported or reused."""
@@ -69,6 +72,8 @@ def host_key(tag: str) -> str:
         return "darwin-" + ("aarch64" if cpu == "arm64" else cpu)
     if re.fullmatch(r"linux_[a-z0-9_]+", tag):
         return "linux-" + tag.removeprefix("linux_")
+    if match := re.fullmatch(r"manylinux_[0-9]+_[0-9]+_([a-z0-9_]+)", tag):
+        return "linux-" + match[1]
     if tag in ("win_amd64", "win_arm64", "win32"):
         return {
             "win_amd64": "windows-x86_64",
@@ -80,11 +85,21 @@ def host_key(tag: str) -> str:
 
 def select_host(hosts: dict[str, str]) -> str:
     machine = platform.machine().lower()
-    cpu = {"amd64": "x86_64", "arm64": "aarch64", "i386": "i686"}.get(machine, machine)
+    cpu = {
+        "amd64": "x86_64",
+        "x86": "i686",
+        "arm64": "aarch64",
+        "i386": "i686",
+        "i486": "i686",
+        "i586": "i686",
+        "armv8l": "armv7l",
+    }.get(machine, machine)
     if sys.maxsize <= 2**32 and cpu == "x86_64":
         cpu = "i686"
     host = platform.system().lower() + "-" + cpu
     tag = hosts.get(host)
+    if tag is None and host == "linux-armv7l":
+        tag = hosts.get("linux-armv6l")
     if tag is None:
         raise ValueError(
             f"Unsupported host {host}. Supported hosts: {', '.join(sorted(hosts))}"
@@ -95,6 +110,14 @@ def select_host(hosts: dict[str, str]) -> str:
         if current < minimum:
             raise ValueError(f"Requires macOS {minimum[0]}.{minimum[1]} or newer")
     return tag
+
+
+def payload_entries(target: Target, archive: IO[bytes]) -> Generator[Entry, None, None]:
+    with closing(archive_entries(target.url, archive)) as entries:
+        if target.layout is None:
+            yield from entries
+        else:
+            yield from selected_entries(target.layout, entries)
 
 
 def receive(
@@ -169,6 +192,8 @@ class Inventory:
             with dest.open("xb") as file:
                 sha, size = copy_hash(source, file, MAX_TREE - self.total)
             dest.chmod(0o700 if executable else 0o600)
+        if executable and not size:
+            raise ValueError("Empty SDK executable")
         self.total += size
         self.sizes[path] = size
         mode = "x" if executable and not self.windows else "-"
@@ -307,7 +332,7 @@ def install(
         folder.mkdir(mode=0o700, parents=True)
         files = Inventory(folder, target.tag.startswith("win"), progress)
         with _archive(target, hosts, Path(work), source, cache, progress) as archive:
-            with closing(archive_entries(target.url, archive)) as entries:
+            with closing(payload_entries(target, archive)) as entries:
                 _, commands, _, _ = write_tree(
                     files,
                     entries,
