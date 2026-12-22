@@ -74,7 +74,14 @@ def _transient(error: object) -> bool:
     if isinstance(error, urllib.error.URLError):
         error = error.reason
     if isinstance(
-        error, (TimeoutError, ConnectionError, IncompleteRead, ssl.SSLEOFError)
+        error,
+        (
+            TimeoutError,
+            socket.timeout,
+            ConnectionError,
+            IncompleteRead,
+            ssl.SSLEOFError,
+        ),
     ):
         return True
     if isinstance(error, socket.gaierror):

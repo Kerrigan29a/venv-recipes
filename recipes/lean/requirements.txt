@@ -1,4 +1,4 @@
-venv-lean4==0.1.0 --hash=sha256:73361decf3da68757d76e95160652e6087333340960c805be8fc5a3e32794659
+venv-lean4==0.1.0 --hash=sha256:a6ab6d9bb69dc8a726a7e85f41a1b445f26677c72f296f2ee6cb90fd60e8c6b9
 backports.zstd==1.3.0 ; python_version < "3.10" \
     --hash=sha256:59b52ad18326c0f9473906de3caf47ade68a063dcbe1663b0351638421fd5458 \
     --hash=sha256:c9d75cca9bed9da91c6e8bfdd4807fc1af08c8b25716cfdc5d50c119071641cf \

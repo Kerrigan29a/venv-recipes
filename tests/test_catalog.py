@@ -8,7 +8,7 @@ from pathlib import Path
 
 from venv_recipes._runtime import Launcher
 from venv_recipes.loader import load
-from venv_recipes.manager import manifest
+from venv_recipes.manager import manifest, render_manager
 from venv_recipes.sources import digest
 
 RECIPES = Path(__file__).resolve().parents[1] / "recipes"
@@ -45,6 +45,16 @@ class CatalogTests(unittest.TestCase):
                         f"--manifest-sha256 {digest(manifest(package))}",
                         package.readme or "",
                     )
+                    if not package.local_only:
+                        _, wheel = render_manager(package)
+                        lock = path.with_name("requirements.txt")
+                        self.assertFalse(lock.is_symlink())
+                        with lock.open(encoding="utf-8") as pins:
+                            self.assertEqual(
+                                pins.readline().rstrip("\n"),
+                                f"{package.name}=={package.wheel_version} "
+                                f"--hash=sha256:{digest(wheel)}",
+                            )
                 runtime = package.runtime
                 if runtime is None:
                     continue

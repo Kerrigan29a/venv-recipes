@@ -45,8 +45,8 @@ By default, first use asks the upstream project for its latest stable release. T
 
 Choose the level of assurance before running a tool. These examples use the [demo recipe](recipes.md#sdk-managers). Substitute the real project, version, host and archive name.
 
-- **Inspect the release.** Run `demo-manager info 2.3.0` to print the digest and URL without installing. Compare them with independently authenticated upstream evidence. A release without a published digest requires an explicit SHA-256.
-- **Pin the first download.** Run `demo-manager use 2.3.0 --sha256 "$APPROVED_SHA256"` in a new environment. The manager rejects a conflicting published digest. With `--archive PATH` and an exact version and SHA-256, it can install offline using your approval alone.
+- **Inspect the release.** Run `venv-demo info 2.3.0` to print the digest and URL without installing. Compare them with independently authenticated upstream evidence. A release without a published digest requires an explicit SHA-256.
+- **Pin the first download.** Run `venv-demo use 2.3.0 --sha256 "$APPROVED_SHA256"` in a new environment. The manager rejects a conflicting published digest. With `--archive PATH` and an exact version and SHA-256, it can install offline using your approval alone.
 - **Require a specific installed tree.** Use a reviewed SDK lock as shown below. This also protects against a locally replaced receipt and local lock. Keep the approved copy outside the environment.
 
 ### Derive an SDK lock independently
@@ -60,18 +60,20 @@ set -eu
   --sha256 "$APPROVED_SHA256" > sdk.lock.json
 ```
 
+A recipe can also supply optional reference locks under `recipes/<project>/locks/<version>/`. These capture previously measured files. Verify their provenance and compare them with your own approvals. They never select a version automatically.
+
 Review the release, platform, exact URL, archive hash and receipt hash. In the environment with the approved manager, install and check that SDK.
 
 ```bash
-demo-manager use --lock sdk.lock.json --archive inputs/demo-2.3.0-linux.tar.gz
-demo-manager check --lock sdk.lock.json
+venv-demo use --lock sdk.lock.json --archive inputs/demo-2.3.0-linux.tar.gz
+venv-demo check --lock sdk.lock.json
 ```
 
-Omit `--archive` to download the approved file directly. Neither path resolves a floating version. Alternatively, `demo-manager lock` verifies an existing installation and prints its lock. This records what was installed. It can repeat an approved observation, but cannot independently establish whether the first installation was safe.
+Omit `--archive` to download the approved file directly. Neither path resolves a floating version. Alternatively, `venv-demo lock` verifies an existing installation and prints its lock. This records what was installed. It can repeat an approved observation, but cannot independently establish whether the first installation was safe.
 
 ### Recheck before running
 
-Every launch compares the receipt to the local lock and rehashes the requested executable. Run `demo-manager check` for a full inventory, including libraries, or set `VENV_RECIPES_VERIFY_SDK=1` to recheck all files on every launch. These checks trust local state unless you supply `check --lock` with an independent lock. A writer with control over Python or the launcher could bypass them. Use an [external audit](#check-an-installed-environment-for-changes) for changes to the whole environment.
+Every launch compares the receipt to the local lock and rehashes the requested executable. Run `venv-demo check` for a full inventory, including libraries, or set `VENV_RECIPES_VERIFY_SDK=1` to recheck all files on every launch. These checks trust local state unless you supply `check --lock` with an independent lock. A writer with control over Python or the launcher could bypass them. Use an [external audit](#check-an-installed-environment-for-changes) for changes to the whole environment.
 
 `VENV_RECIPES_OFFLINE=1` disables the manager's network access. The upstream program, its plugins and project code retain their own network access. Keep the environment private and avoid concurrent writers. See the [manager security review](../notes/manager-security.md).
 

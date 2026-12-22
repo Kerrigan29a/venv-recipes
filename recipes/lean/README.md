@@ -60,19 +60,23 @@ Run the same command again. The manager keeps unfinished downloads under `<venv>
 
 Transient failures get up to three retries with increasing delays. If the connection stays down, you can retry later. The previous working SDK stays selected until the replacement passes verification. Use an exact version or a lock to continue the same release if the upstream stable version has changed.
 
-To discard an interrupted download, stop all installations, preview `venv-lean4-clean` and add `--apply` to clear caches and temporary files. For an unreliable or offline connection, you can also bring a complete archive from another machine and use `--archive` with an approved SDK lock.
+If extraction fails, for example when the disk fills up, the manager keeps the downloaded archive. Fix the problem and repeat the command. A complete cached archive and a matching SDK lock let you retry offline. The manager rechecks the entire file first.
+
+To discard an interrupted download or leftover extraction files, stop all installations, preview `venv-lean4-clean` and add `--apply` to clear caches and temporary files. For an unreliable or offline connection, you can also bring a complete archive from another machine and use `--archive` with an approved SDK lock.
 
 ## Compatibility and size
 
 The SDK must support the host and its system libraries. The manager selects the OS and CPU seen by Python. The macOS 13 minimum is provisional. For scale, the [4.37.1 release](https://github.com/leanprover/lean4/releases/tag/v4.37.1) has these compressed sizes.
 
-| Host | Archive suffix | Download |
-|---|---|---:|
-| macOS Intel | `darwin.tar.zst` | 700.3 MB |
-| macOS Apple silicon | `darwin_aarch64.tar.zst` | 690.2 MB |
-| Linux x86-64 | `linux.tar.zst` | 661.2 MB |
-| Linux ARM64 | `linux_aarch64.tar.zst` | 663.4 MB |
-| Windows x86-64 | `windows.tar.zst` | 688.2 MB |
+| Host | Archive suffix | Download | 4.37.1 SDK lock |
+|---|---|---:|---|
+| macOS Intel | `darwin.tar.zst` | 700.3 MB | [macosx_13_0_x86_64](https://github.com/Kerrigan29a/venv-recipes/blob/main/recipes/lean/locks/4.37.1/macosx_13_0_x86_64.json) |
+| macOS Apple silicon | `darwin_aarch64.tar.zst` | 690.2 MB | [macosx_13_0_arm64](https://github.com/Kerrigan29a/venv-recipes/blob/main/recipes/lean/locks/4.37.1/macosx_13_0_arm64.json) |
+| Linux x86-64 | `linux.tar.zst` | 661.2 MB | [linux_x86_64](https://github.com/Kerrigan29a/venv-recipes/blob/main/recipes/lean/locks/4.37.1/linux_x86_64.json) |
+| Linux ARM64 | `linux_aarch64.tar.zst` | 663.4 MB | [linux_aarch64](https://github.com/Kerrigan29a/venv-recipes/blob/main/recipes/lean/locks/4.37.1/linux_aarch64.json) |
+| Windows x86-64 | `windows.tar.zst` | 688.2 MB | [win_amd64](https://github.com/Kerrigan29a/venv-recipes/blob/main/recipes/lean/locks/4.37.1/win_amd64.json) |
+
+The optional locks record the archive and installed tree measured for each platform. Save the matching JSON file from a trusted revision and review it against independent evidence. Use `venv-lean4 use --lock PATH` and `venv-lean4 check --lock PATH` to reproduce that measurement. The links point to a branch that can change. They provide no independent signature from the Lean project.
 
 Allow space for the archive and unpacked SDK at the same time. On macOS Intel the 4.37.1 SDK uses about 3.5 GB after installation. Multiple versions occupy separate directories.
 

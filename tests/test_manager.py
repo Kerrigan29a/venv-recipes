@@ -1,5 +1,6 @@
 """Exercise the two trust boundaries without network access or running native code."""
 
+import errno
 import gzip
 import io
 import json
@@ -351,6 +352,41 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(net.call_args.args[0].get_header("Range"), "bytes=40-")
         self.assertEqual(self.cli("current"), "1.2.3\n")
         self.assertFalse(part.exists())
+
+    def test_disk_full_during_extraction_can_recover_offline(self) -> None:
+        part = self.state / "cache/downloads" / (self.sdk.sha256 + ".part")
+        response = addinfourl(io.BytesIO(self.data), Message(), URL, 200)
+        with (
+            patch("urllib.request.OpenerDirector.open", return_value=response) as net,
+            patch(
+                "venv_recipes._download.write_tree",
+                side_effect=OSError(errno.ENOSPC, "disk full"),
+            ),
+            self.assertRaisesRegex(OSError, "disk full"),
+        ):
+            self.selection.use("1.2.3", Progress(), locked=self.target)
+        net.assert_called_once()
+        self.assertEqual(part.read_bytes(), self.data)
+        self.assertFalse((self.state / "active").exists())
+        self.assertFalse(self.selection.directory("1.2.3").exists())
+        with (
+            patch.dict(os.environ, VENV_RECIPES_OFFLINE="1"),
+            patch("urllib.request.build_opener") as network,
+        ):
+            part.write_bytes(b"X" + self.data[1:])
+            with (
+                patch("venv_recipes._download.archive_entries") as unpack,
+                self.assertRaisesRegex(ValueError, "offline"),
+            ):
+                self.selection.use("1.2.3", Progress(), locked=self.target)
+            unpack.assert_not_called()
+            part.write_bytes(self.data)
+            self.assertEqual(
+                self.selection.use("1.2.3", Progress(), locked=self.target), self.target
+            )
+        network.assert_not_called()
+        self.assertFalse(part.exists())
+        self.assertEqual(self.selection.current(), self.target)
 
     def test_partial_download_cannot_overwrite_another_file(self) -> None:
         part = self.state / "cache/downloads" / (self.sdk.sha256 + ".part")

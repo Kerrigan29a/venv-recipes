@@ -45,6 +45,20 @@ class PluginTests(unittest.TestCase):
             self.assertIn("/v4.20.1/", manager.target(tag, "4.20.1", "0" * 64).url)
         self.assertIsNone(run("lean", [], {}, self.prefix))
 
+    def test_reference_locks_match_the_recipe_and_platform(self) -> None:
+        root = Path(__file__).parent
+        recipe = load(root)
+        manager = recipe.manager
+        assert manager is not None
+        locks = root / "locks" / "4.37.1"
+        self.assertEqual({p.stem for p in locks.glob("*.json")}, set(manager.targets))
+        for tag in manager.targets:
+            with self.subTest(platform=tag):
+                path = locks / f"{tag}.json"
+                target = manager.read_lock(tag, path)
+                self.assertEqual(target.version, locks.name)
+                self.assertIn(f"/locks/{locks.name}/{path.name}", recipe.readme or "")
+
     def test_record_only_new_unchanged_lake_files_in_this_project(self) -> None:
         root = self.prefix
         project = self.prefix.parent / "project"

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import io
 import os
+import socket
 import sys
+import urllib.error
 import urllib.request
 from email.message import Message
 from importlib.metadata import distribution
@@ -18,11 +20,17 @@ def main() -> None:
     (command,) = [p for p in distribution(name).entry_points if p.name == name]
     data = Path(archive).read_bytes()
     split = len(data) // 2
+    timed_out = False
 
     def serve(request: urllib.request.Request, timeout: int) -> addinfourl:
+        nonlocal timed_out
         headers = Message()
         if mode == "interrupt":
             assert not request.has_header("Range")
+            if not timed_out:
+                # socket.timeout is distinct from TimeoutError on Python 3.9.
+                timed_out = True
+                raise urllib.error.URLError(socket.timeout("lost connection"))
             headers["Content-Length"] = str(len(data))
             return addinfourl(io.BytesIO(data[:split]), headers, request.full_url, 200)
         assert mode == "resume" and request.get_header("Range") == f"bytes={split}-"
@@ -32,7 +40,7 @@ def main() -> None:
     os.environ["VENV_RECIPES_OFFLINE"] = "0"
     sys.argv = [name, "use", "--lock", lock]
     with patch("urllib.request.OpenerDirector.open", side_effect=serve) as network:
-        with patch("time.sleep", side_effect=KeyboardInterrupt):
+        with patch("time.sleep", side_effect=[None, KeyboardInterrupt]):
             try:
                 status = command.load()()
             except KeyboardInterrupt:
@@ -41,7 +49,7 @@ def main() -> None:
                 print("Interrupted")
             else:
                 assert status == 0 and mode == "resume"
-        network.assert_called_once()
+        assert network.call_count == (2 if mode == "interrupt" else 1)
 
 
 if __name__ == "__main__":

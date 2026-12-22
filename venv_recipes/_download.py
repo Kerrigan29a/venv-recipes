@@ -238,13 +238,8 @@ def _archive(
             receive(target, hosts, source, file, progress)
             yield file
         return
-    if os.environ.get("VENV_RECIPES_OFFLINE") == "1":
-        raise ValueError(
-            "SDK missing in offline mode. Supply an archive with --archive."
-        )
     if not re.fullmatch("[0-9a-f]{64}", target.sha256):
         raise ValueError("Invalid archive SHA-256")
-    private(cache).mkdir(mode=0o700, parents=True, exist_ok=True)
     path = private(cache / (target.sha256 + ".part"))
     flags = os.O_RDWR | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
     if path.exists():
@@ -254,7 +249,7 @@ def _archive(
     else:
         flags |= os.O_CREAT | os.O_EXCL
     # Keep one handle from validation through decoding. Never save signed URLs.
-    verified = False
+    extracted = False
     opened: os.stat_result | None = None
     try:
         with os.fdopen(os.open(path, flags, 0o600), "r+b") as partial:
@@ -266,14 +261,24 @@ def _archive(
             ):
                 raise ValueError("Unsafe partial download")
             opened = handle
-            receive(target, hosts, None, partial, progress)
-            verified = True
+            # A previous process may have stopped after downloading every byte.
+            # Recheck the file before any offline reuse, regardless of its name.
+            complete = False
+            if handle.st_size:
+                if progress is not None:
+                    progress.update("Checking cached archive SHA-256")
+                sha, _ = copy_hash(partial, None, MAX_SDK)
+                partial.seek(0)
+                complete = sha.hex() == target.sha256
+            if not complete:
+                receive(target, hosts, None, partial, progress)
             yield partial
+            extracted = True
     finally:
         # Windows requires the handle to be closed before unlinking.
         if opened is not None and path.exists():
             saved = path.lstat()
-            if os.path.samestat(opened, saved) and (verified or not saved.st_size):
+            if os.path.samestat(opened, saved) and (extracted or not saved.st_size):
                 path.unlink()
 
 
@@ -291,7 +296,12 @@ def install(
         raise ValueError("Refusing to overwrite an installed SDK")
     if not target.url.endswith(".zip"):
         tar_reader(target.url)
-    with tempfile.TemporaryDirectory(dir=directory.parent, prefix=".pending-") as work:
+    # Keep abandoned extraction trees within the normal cache cleanup boundary.
+    staging = directory.parent
+    if cache is not None:
+        staging = private(cache)
+        staging.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=staging, prefix=".pending-") as work:
         pending = Path(work) / "ready"
         folder = pending / "tree"
         folder.mkdir(mode=0o700, parents=True)
