@@ -88,7 +88,22 @@ Define either hook or both. Use Python 3.9-compatible standard library code in o
 - Use numeric versions with two to four components. A packaging change can use `revision=1` to produce a [post-release](https://packaging.python.org/en/latest/discussions/versioning/) such as `1.2.3.post1`. Increment the revision for each change to already published bytes.
 - The [loader](../wheel_recipes/loader.py) reads an optional adjacent `README.md` for `recipe.py`. Use UTF-8 Markdown up to 64 KiB. It appears in the package description. Use absolute web links for PyPI. Document release sources, verification, installation, persistent state and cleanup. Avoid putting the final wheel digest inside its own inputs.
 
-## Build and verify
+## Build locally
+
+The generator and verifier require Python 3.11 or newer. The launchers in the generated wheels use the Python 3.9+ standard library in a virtual environment. Check the upstream program's platform requirements separately.
+
+Choose a trusted recipe in the [catalog](../recipes/README.md). Review its code and any plugin before running it. From the repository root, set `PROJECT` to the recipe directory name and `PLATFORM` to one of the platform tags listed in its `targets`. The following POSIX shell commands build one wheel from a ZIP or tar.gz archive in a fresh output directory.
+
+```bash
+uv venv --python 3.11 .venv
+uv pip install --python .venv/bin/python .
+.venv/bin/wheel-recipes build "recipes/${PROJECT:?}" \
+  --platform "${PLATFORM:?}" --out-dir "dist/$PROJECT"
+```
+
+For tar.zst inputs on Python 3.11–3.13, install the optional decoder with `uv pip install --python .venv/bin/python '.[zstd]'` before building. Python 3.14 and later use [`compression.zstd`](https://docs.python.org/3/library/compression.zstd.html) when available. Choose the upstream format that best fits the recipe. See [Adding an archive format](development.md#adding-an-archive-format) for other decoders. Only the build and verification environment needs to read upstream archives.
+
+## Verify a build
 
 Use a fresh output directory from the project root. Supply the directory or the path to its `recipe.py`. Replace the illustrative project name, archive and digest with reviewed values. As a maintainer, obtain the runtime digest from a reviewed checkout and include it in the package README. The `runtime-hash` command executes the trusted recipe. It excludes the README, so the digest can appear in the instructions.
 
@@ -101,7 +116,7 @@ python -m wheel_recipes verify "$WHEEL" --archive "$ARCHIVE" \
   --readme recipes/demo/README.md --requirements dist/new/verified.txt
 ```
 
-For a recipe without a runtime, omit both the hash command and `--runtime-sha256`. Use `--platform TAG` for one target. Add `--from-dir DIR` to read original files under their upstream names. Output files are created exclusively. A failed build can leave earlier targets behind. For tar.zst archives use the generator's zstd extra on Python 3.11–3.13 or the standard library decoder where available on Python 3.14 and newer.
+For a recipe without a runtime, omit both the hash command and `--runtime-sha256`. Use `--platform TAG` for one target. Add `--from-dir DIR` to read original files under their upstream names. Output files are created exclusively. A failed build can leave earlier targets behind.
 
 See [verification](security.md) for trust inputs, [publishing](publishing.md) for automatic releases after a merge and [the recipe catalog](../recipes/README.md) for working examples.
 
