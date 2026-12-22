@@ -5,8 +5,10 @@ import json
 import os
 import stat
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
+from ._parallel import ordered_map
 from .sources import MIB, check, digest, local
 
 MAX_BASELINE = 128 * MIB
@@ -51,44 +53,58 @@ def _hash(path: Path, info: os.stat_result) -> str:
     return result
 
 
-def _inventory(root: Path) -> dict[str, str]:
+def _paths(root: Path) -> Iterator[tuple[Path, os.stat_result]]:
     """Record link text without opening its target. Never import from the venv."""
-    result: dict[str, str] = {}
+    visited = 0
     pending = [root]
     while pending:
         path = pending.pop()
         info = path.lstat()
         mode = info.st_mode
-        key = path.relative_to(root).as_posix()
-        if len(result) >= MAX_PATHS:
-            raise ValueError("Environment exceeds the inventory limit")
+        visited += 1
         if stat.S_ISLNK(mode):
-            value = "link " + digest(os.fsencode(os.readlink(path)))
+            yield path, info
+            continue
         elif getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-            raise ValueError(f"Unsupported reparse point at {key!r}")
+            raise ValueError(f"Unsupported reparse point at {str(path)!r}")
         elif stat.S_ISDIR(mode):
-            value = "directory"
             with os.scandir(path) as entries:
                 for entry in entries:
-                    if len(pending) + len(result) + 1 >= MAX_PATHS:
+                    if len(pending) + visited >= MAX_PATHS:
                         raise ValueError("Environment exceeds the inventory limit")
                     pending.append(Path(entry.path))
-        elif stat.S_ISREG(mode):
-            value = "file " + _hash(path, info)
-        else:
-            raise ValueError(f"Unsupported file type at {key!r}")
-        result[key] = f"{stat.S_IMODE(mode):04o} {info.st_uid} {info.st_gid} {value}"
-    return result
+        elif not stat.S_ISREG(mode):
+            raise ValueError(f"Unsupported file type at {str(path)!r}")
+        yield path, info
 
 
-def snapshot(venv: Path, output: Path) -> str:
+def _entry(item: tuple[Path, os.stat_result]) -> tuple[Path, str]:
+    path, info = item
+    mode = info.st_mode
+    if stat.S_ISLNK(mode):
+        value = "link " + digest(os.fsencode(os.readlink(path)))
+    elif stat.S_ISREG(mode):
+        value = "file " + _hash(path, info)
+    else:
+        value = "directory"
+    return path, f"{stat.S_IMODE(mode):04o} {info.st_uid} {info.st_gid} {value}"
+
+
+def _inventory(root: Path, workers: int) -> dict[str, str]:
+    return {
+        path.relative_to(root).as_posix(): value
+        for path, value in ordered_map(_entry, _paths(root), workers)
+    }
+
+
+def snapshot(venv: Path, output: Path, workers: int = 1) -> str:
     """Create a new baseline. Never overwrite an earlier observation."""
     root = _locations(venv, output)
     if output.exists():
         raise FileExistsError("Choose a new filename for each approved baseline")
     if not stat.S_ISREG((root / "pyvenv.cfg").lstat().st_mode):
         raise ValueError("Expected a regular pyvenv.cfg")
-    inventory = _inventory(root)
+    inventory = _inventory(root, workers)
     raw = (
         json.dumps({"schema": 1, "paths": inventory}, sort_keys=True, indent=2) + "\n"
     ).encode()
@@ -106,7 +122,7 @@ def snapshot(venv: Path, output: Path) -> str:
     return digest(raw)
 
 
-def audit(venv: Path, baseline: Path, sha256: str) -> int:
+def audit(venv: Path, baseline: Path, sha256: str, workers: int = 1) -> int:
     """Authenticate the reference before comparing any paths. Return the path count."""
     root = _locations(venv, baseline)
     if not baseline.is_file():
@@ -121,7 +137,7 @@ def audit(venv: Path, baseline: Path, sha256: str) -> int:
     ):
         raise ValueError("Invalid environment baseline")
     expected = reference["paths"]
-    found = _inventory(root)
+    found = _inventory(root, workers)
     if found != expected:
         differences = []
         for key in sorted(found.keys() | expected.keys()):

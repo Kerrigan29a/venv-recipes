@@ -39,13 +39,38 @@ jobs:
           .venv/bin/mypy
       - run: .venv/bin/python -W error -m unittest discover -s tests -v
 
+  portability:
+    if: github.event_name == 'pull_request' || !github.event.deleted
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            checksum: 4599e5fcab7f4eb1c1524c2ead0a95f825971b5d32015cdc22477193b4b7e27f
+          - os: macos-15
+            checksum: 9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          checksum: ${{ matrix.checksum }}
+          enable-cache: false
+          python-version: '3.14'
+      - name: Check external file integrity on a native runner
+        run: uv run --no-project --python 3.14 python -W error -m unittest discover -s tests -p test_integrity.py -v
+
   plan:
     if: >-
       !github.event.deleted && (
         (github.event_name == 'push' && (github.ref == 'refs/heads/main' || vars.PUBLISH_ON_MERGE == '')) ||
         (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
       )
-    needs: checks
+    needs: [checks, portability]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:

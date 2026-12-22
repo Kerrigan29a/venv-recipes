@@ -46,6 +46,28 @@ class IntegrityTests(unittest.TestCase):
         self.assertIn("added 'lib/site-packages/extra.pth'", message)
         self.assertEqual(sha, digest(self.baseline.read_bytes()))
 
+    def test_parallel_results_are_identical_and_failures_propagate(self) -> None:
+        for i in range(257):
+            (self.package / str(i)).write_bytes(str(i).encode() * 1024)
+        sha = snapshot(self.venv, self.baseline, 1)
+        for jobs in (2, 4, 8):
+            with self.subTest(jobs=jobs):
+                other = self.root / f"snapshot-{jobs}.json"
+                self.assertEqual(snapshot(self.venv, other, jobs), sha)
+                self.assertEqual(other.read_bytes(), self.baseline.read_bytes())
+                audit(self.venv, other, sha, jobs)
+        with patch(
+            "wheel_recipes.integrity._hash", side_effect=PermissionError("read failed")
+        ):
+            with self.assertRaises(PermissionError):
+                audit(self.venv, self.baseline, sha, 4)
+        for invalid in (0, -1, 33):
+            with self.assertRaisesRegex(ValueError, "workers"):
+                audit(self.venv, self.baseline, sha, invalid)
+        self.launcher.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "bin/tool"):
+            audit(self.venv, self.baseline, sha, 4)
+
     def test_external_reference_and_independent_interpreter(self) -> None:
         with self.assertRaisesRegex(ValueError, "outside"):
             snapshot(self.venv, self.venv / "inventory.json")

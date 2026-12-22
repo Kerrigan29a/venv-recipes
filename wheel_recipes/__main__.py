@@ -134,12 +134,16 @@ def main() -> None:
         "--sha256", required=True, help="Trusted SHA-256 of the baseline file"
     )
 
+    for command in (capture, scan):
+        command.add_argument(
+            "--jobs", type=int, default=1, help="File hashing threads (1-32, default 1)"
+        )
     args = parser.parse_args()
     try:
         if args.action == "snapshot":
-            print(snapshot(args.venv, args.output))
+            print(snapshot(args.venv, args.output, args.jobs))
         elif args.action == "audit":
-            count = audit_environment(args.venv, args.baseline, args.sha256)
+            count = audit_environment(args.venv, args.baseline, args.sha256, args.jobs)
             print(f"Verified {count} paths against the approved baseline.")
         elif args.action == "runtime-hash":
             pin = load(args.recipe).runtime_sha256
