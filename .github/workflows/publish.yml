@@ -29,6 +29,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.14.0'
@@ -36,6 +37,16 @@ jobs:
           enable-cache: false
           python-version: ${{ matrix.python }}
       - run: uv sync --locked --extra zstd
+      - name: Compare manager bytes with the reviewed base before merge
+        if: github.event_name == 'pull_request' && matrix.python == '3.11'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          .venv/bin/python - <<'PY'
+          import json, os
+          from scripts.release import MAIN, plan
+          print(json.dumps(plan(os.environ["BASE_SHA"], MAIN), indent=2))
+          PY
       - name: Check formatting, lint and types
         if: matrix.python == '3.11'
         run: |
@@ -94,18 +105,42 @@ jobs:
     needs: [checks, portability]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
+      merged: ${{ steps.merge.outputs.merged }}
+      mode: ${{ steps.plan.outputs.mode }}
       projects: ${{ steps.plan.outputs.projects }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - id: plan
+      - name: Confirm that this push completed a pull request into main
+        id: merge
+        if: >-
+          vars.PUBLISH_ON_MERGE == 'true' && github.event_name == 'push' &&
+          github.ref == 'refs/heads/main' && !github.event.created &&
+          !github.event.deleted && !github.event.forced
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          merged=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls?per_page=100" |
+            jq -cs --arg repo "$GITHUB_REPOSITORY" --arg sha "$GITHUB_SHA" '
+              any(.[][]; .merged_at != null and .base.repo.full_name == $repo
+                and .base.ref == "main" and .merge_commit_sha == $sha)')
+          echo "merged=$merged" >> "$GITHUB_OUTPUT"
+      - name: Select changed manager releases
+        id: plan
         env:
           PUSH_BEFORE: ${{ github.event_name == 'workflow_dispatch' && '0000000000000000000000000000000000000000' || github.event.before }}
           PROMOTE: ${{ inputs.promote }}
           PUBLISH_ON_MERGE: ${{ vars.PUBLISH_ON_MERGE }}
+          MERGED: ${{ steps.merge.outputs.merged }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: python3 -m scripts.release
 
   prepare:
@@ -132,10 +167,11 @@ jobs:
         env:
           PROJECT: ${{ matrix.project }}
           RECIPE: ${{ matrix.recipe }}
-          PROMOTE: ${{ inputs.promote }}
+          VERSION: ${{ matrix.version }}
+          MODE: ${{ needs.plan.outputs.mode }}
           TESTPYPI_PROJECTS: ${{ vars.PUBLISH_ON_MERGE == '' && github.event_name == 'push' && vars.TESTPYPI_PROJECTS || '' }}
         run: uv run --no-project --python 3.14 python -m scripts.release
-      - name: Store verified wheels for this recipe
+      - name: Store the verified manager wheel
         if: steps.prepare.outputs.kind != 'unchanged'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -153,34 +189,16 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
-      pull-requests: read
     outputs:
       projects: ${{ steps.select.outputs.projects }}
-      merged: ${{ steps.merge.outputs.merged }}
     steps:
-      - name: Confirm that this push completed a pull request into main
-        id: merge
-        if: >-
-          vars.PUBLISH_ON_MERGE == 'true' && github.event_name == 'push' &&
-          github.ref == 'refs/heads/main' && !github.event.created &&
-          !github.event.deleted && !github.event.forced
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          merged=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls?per_page=100" |
-            jq -cs --arg repo "$GITHUB_REPOSITORY" --arg sha "$GITHUB_SHA" '
-              any(.[][]; .merged_at != null and .base.repo.full_name == $repo
-                and .base.ref == "main" and .merge_commit_sha == $sha)')
-          echo "merged=$merged" >> "$GITHUB_OUTPUT"
       - name: Select successful upload candidates from this attempt
         id: select
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           PLAN: ${{ needs.plan.outputs.projects }}
-          KIND: ${{ (vars.PUBLISH_ON_MERGE != '' || github.event_name == 'workflow_dispatch') && 'preview' || 'publish' }}
+          KIND: ${{ needs.plan.outputs.mode == 'trusted' && 'publish' || 'candidate' }}
         run: |
           set -euo pipefail
           projects=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" |
@@ -188,7 +206,7 @@ jobs:
               [.[].artifacts[] | select(.expired == false)] as $files |
               [$plan[] as $p | $files[] | select(.name == ($prefix + $p.project)) |
                $p + {artifact: .id}]')
-          if [[ "$KIND" == preview ]] && ! jq -en --argjson plan "$PLAN" --argjson ready "$projects" \
+          if [[ "$KIND" == candidate ]] && ! jq -en --argjson plan "$PLAN" --argjson ready "$projects" \
             '($plan | map(.project) | sort) == ($ready | map(.project) | sort)' >/dev/null; then
             echo "::error::Missing verified artifacts. Re-run all jobs."
             exit 1
@@ -196,11 +214,11 @@ jobs:
           echo "projects=$projects" >> "$GITHUB_OUTPUT"
 
   catalog:
-    needs: [prepare, uploads]
+    needs: [plan, prepare, uploads]
     if: >-
       needs.prepare.result == 'success' && needs.uploads.result == 'success' &&
       github.ref == 'refs/heads/main' && needs.uploads.outputs.projects != '[]' &&
-      (vars.PUBLISH_ON_MERGE != '' || github.event_name == 'workflow_dispatch')
+      needs.plan.outputs.mode != 'trusted'
     strategy:
       fail-fast: false
       matrix:
@@ -213,17 +231,10 @@ jobs:
     with:
       project: ${{ matrix.project }}
       version: ${{ matrix.version }}
-      targets: ${{ matrix.targets }}
+      recipe: ${{ matrix.recipe }}
       artifact: ${{ matrix.artifact }}
-      publish: ${{ github.event_name == 'push' && vars.PUBLISH_ON_MERGE == 'true' && needs.uploads.outputs.merged == 'true' }}
-      promote: >-
-        ${{ vars.PUBLISH_ON_MERGE == 'true' && (
-          (github.event_name == 'push' && needs.uploads.outputs.merged == 'true' &&
-            github.event.head_commit.message != '' &&
-            !contains(github.event.head_commit.message, '[testpypi-only]')) ||
-          (github.event_name == 'workflow_dispatch' &&
-            inputs.promote == format('{0}=={1}', matrix.project, matrix.version))
-          ) }}
+      mode: ${{ needs.plan.outputs.mode }}
+      merged: ${{ needs.plan.outputs.merged == 'true' }}
 
   publish:
     needs: uploads

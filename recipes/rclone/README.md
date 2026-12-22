@@ -9,13 +9,13 @@ Use Python 3.9 or newer. This manager uses only the standard library. The packag
 ```sh
 uv venv .venv
 source .venv/bin/activate
-uv --no-config pip install --default-index https://test.pypi.org/simple/ --only-binary=:all: --no-deps venv-rclone==0.1.0
+uv --no-config pip install --default-index https://test.pypi.org/simple/ --only-binary=:all: --no-deps venv-rclone==0.2.0
 rclone version
 ```
 
-On Windows, activate with `.\.venv\Scripts\Activate.ps1` in PowerShell. This example uses the [TestPyPI preview](https://test.pypi.org/project/venv-rclone/0.1.0/). Once the same release is available on PyPI, use `uv pip install --only-binary=:all: venv-rclone==0.1.0`. Keep the two indexes separate.
+On Windows, activate with `.\.venv\Scripts\Activate.ps1` in PowerShell. This example uses the [TestPyPI preview](https://test.pypi.org/project/venv-rclone/0.2.0/). Once the same release is available on PyPI, use `uv pip install --only-binary=:all: venv-rclone==0.2.0`. Keep the two indexes separate.
 
-Installing by name trusts the Python wheel. For a pinned installation, obtain [requirements.txt](https://github.com/Kerrigan29a/venv-recipes/blob/main/recipes/rclone/requirements.txt) from a reviewed commit matching this release. In the install command, replace `venv-rclone==0.1.0` with `--require-hashes -r requirements.txt` **before running any package code**.
+Installing by name trusts the Python wheel. For a pinned installation, obtain [requirements.txt](https://github.com/Kerrigan29a/venv-recipes/blob/main/recipes/rclone/requirements.txt) from a reviewed commit matching this release. In the install command, replace `venv-rclone==0.2.0` with `--require-hashes -r requirements.txt` **before running any package code**.
 
 ## Manage versions
 
@@ -52,7 +52,7 @@ Add `--archive PATH` to the first command for an offline install. `venv-rclone l
 To reconstruct the manager itself before installation, use a trusted generator and matching README with the downloaded wheel.
 
 ```sh
-venv-recipes verify-manager venv_rclone-0.1.0-py3-none-any.whl --manifest-sha256 df90ac891bef9ca4f726cba92008c6775fad0e1ed12bbd7d78ddaf711825e565 --readme recipes/rclone/README.md
+venv-recipes verify-manager venv_rclone-0.2.0-py3-none-any.whl --manifest-sha256 9ded2c054de8a92ca739ea3a899b1b84290d34c96afa19abe35d733b571b7fa2 --readme recipes/rclone/README.md
 ```
 
 ## Platforms and downloads

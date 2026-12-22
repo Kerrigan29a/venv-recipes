@@ -1,1 +1,1 @@
-venv-rclone==0.1.0 --hash=sha256:bf639f46fa01e283528d3bffbbf57de97634b61311583f2c0266a7b3557921c8
+venv-rclone==0.2.0 --hash=sha256:d8f6311dfa74224eaaf1c08ea72514b6ed850ce3e91d7646f0a349d22dce48af

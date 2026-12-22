@@ -20,7 +20,7 @@ from venv_recipes import (
 )
 from venv_recipes.integrity import audit, snapshot
 from venv_recipes.manager import render_manager
-from venv_recipes.sources import digest
+from venv_recipes.wheel import digest
 
 
 @unittest.skipUnless(shutil.which("uv"), "Needs uv for isolated wheel installation")

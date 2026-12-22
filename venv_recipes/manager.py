@@ -1,4 +1,4 @@
-"""Build, inspect and reproduce a pure Python SDK manager without executing it."""
+"""Build, inspect and reproduce a pure Python tool manager without executing it."""
 
 import io
 import json
@@ -6,46 +6,30 @@ import os
 import tempfile
 import zipfile
 from collections.abc import Sequence
-from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 
-from . import SDK, Asset, Manager, Package, Runtime, filename, require
-from ._download import Inventory, Target, payload_entries, receive
+from . import Manager, Package, Runtime, filename, require
+from ._download import Target, inventory_receipt, receive
 from ._releases import exact_version, sha256
-from ._sdk_tree import write_tree
-from .platforms import is_windows
-from .runtime import SOURCE, module_name
-from .sdk import wheel_parts
-from .sources import MIB, check, digest, local
-from .wheel import pack
+from ._sdk_tree import MIB, bounded
+from .wheel import MAX_WHEEL, digest, pack, wheel_name
+
+SOURCE = "https://github.com/Kerrigan29a/venv-recipes"
+SCHEMA = 4
+
+
+def module_name(name: str) -> str:
+    return "_venv_recipes_" + name.replace("-", "_")
 
 
 def measure(target: Target, hosts: tuple[str, ...], directory: Path | None) -> Target:
     """Derive a stable receipt from the approved archive without running the SDK."""
-    inventory = Inventory(None, is_windows(target.tag))
     source = directory / filename(target.url) if directory is not None else None
     with tempfile.TemporaryFile() as archive:
         receive(target, hosts, source, archive)
-        with closing(payload_entries(target, archive)) as entries:
-            _, commands, _, _ = write_tree(
-                inventory,
-                entries,
-                target.root,
-                target.executables,
-                is_windows(target.tag),
-            )
-    receipt = digest(inventory.receipt(target.sha256, commands))
+        receipt = digest(inventory_receipt(target, archive))
     return replace(target, receipt_sha256=receipt)
-
-
-def sdk_hash(package: Package, tag: str, directory: Path | None) -> str:
-    sdk = package.targets.get(tag)
-    if not isinstance(sdk, SDK):
-        raise ValueError("Expected a fixed SDK target")
-    executables = dict(zip(sdk.commands, sdk.executables(tag), strict=True))
-    target = Target(tag, sdk.url, sdk.sha256, sdk.root, executables, package.version)
-    return measure(target, (), directory).lock()["receipt_sha256"]
 
 
 def resolve_sdks(
@@ -76,7 +60,7 @@ def resolve_sdks(
 def save_sdk(
     manager: Manager, target: Target, output: Path, directory: Path | None
 ) -> tuple[Path, str]:
-    """Use the installed manager's origin and redirect policy for local builds too."""
+    """Save a verified upstream archive without overwriting an existing file."""
     name = filename(target.url)
     dest = output / name
     output.mkdir(parents=True, exist_ok=True)
@@ -91,44 +75,10 @@ def save_sdk(
     return dest, target.sha256
 
 
-def local_sdk(package: Package, targets: Sequence[Target]) -> Package:
-    manager = package.manager
-    if not manager or not targets:
-        raise ValueError("Expected a manager and resolved SDKs")
-    version = targets[0].version
-    if not all(part.isdigit() for part in version.split(".")) or any(
-        t.version != version for t in targets
-    ):
-        raise ValueError("Local SDK wheels require one numeric release")
-    assets: dict[str, Asset | SDK] = {}
-    for t in targets:
-        if t.layout:
-            assets[t.tag] = Asset(
-                t.url,
-                t.layout.binary,
-                t.layout.license_file,
-                t.sha256,
-                t.layout.license_section,
-            )
-        else:
-            assets[t.tag] = SDK(t.url, t.root, tuple(t.executables), t.sha256)
-    return Package(
-        name=package.name + ("-binary" if all(t.layout for t in targets) else "-sdk"),
-        version=version,
-        license=package.license,
-        targets=assets,
-        release_url=manager.source.release_url(version),
-        runtime=package.runtime,
-        local_only=True,
-    )
-
-
 def manifest(package: Package) -> bytes:
     """Bind the manager version, release provider, templates and launcher policy."""
-    if package.manager is None or package.runtime is None:
-        raise ValueError("This recipe does not declare a manager")
     spec = {
-        "schema": package.manager.schema,
+        "schema": SCHEMA,
         "package": package.name,
         "version": package.version,
         "revision": package.revision,
@@ -145,9 +95,9 @@ def render_manager(package: Package) -> tuple[str, bytes]:
         raise ValueError("Manager manifest exceeds 1 MiB")
     if package.readme is None:
         raise ValueError("A manager requires a README describing first use")
-    assert package.runtime is not None and package.manager is not None
     manager = package.manager
-    stem, tag, name = wheel_parts(package, "any")
+    name = wheel_name(package.name, package.wheel_version)
+    stem = name.removesuffix("-py3-none-any.whl")
     module = module_name(package.name)
     info = f"{stem}.dist-info"
     settings = json.dumps(
@@ -182,7 +132,7 @@ def render_manager(package: Package) -> tuple[str, bytes]:
         )
     metadata = (
         f"Metadata-Version: 2.4\nName: {package.name}\nVersion: {package.wheel_version}\n"
-        f"Summary: Unofficial SDK version manager for {', '.join(commands)}\n"
+        f"Summary: Unofficial version manager for {', '.join(commands)}\n"
         f"Requires-Python: >=3.9\n{requirements}"
         f"Project-URL: Upstream releases, {manager.source.url}\n"
         f"Project-URL: Source, {SOURCE}\n"
@@ -193,8 +143,8 @@ def render_manager(package: Package) -> tuple[str, bytes]:
         f"{info}/entry_points.txt": ("\n".join(scripts) + "\n").encode(),
         f"{info}/METADATA": metadata.encode(),
         f"{info}/WHEEL": (
-            "Wheel-Version: 1.0\nGenerator: venv-recipes/4\nRoot-Is-Purelib: true\n"
-            f"Tag: {tag}\n"
+            "Wheel-Version: 1.0\nGenerator: venv-recipes/5\nRoot-Is-Purelib: true\n"
+            "Tag: py3-none-any\n"
         ).encode(),
         f"{info}/upstream.json": raw,
     }
@@ -210,28 +160,31 @@ def render_manager(package: Package) -> tuple[str, bytes]:
         "_selection.py",
         "_commands.py",
         "_parallel.py",
+        "_binary.py",
     )
     root = Path(__file__).parent
-    # Published files are immutable. Reproduce earlier releases from their
-    # original source templates, independently of the wheel under inspection.
-    for part in (*parts, *(("_binary.py",) if manager.schema >= 3 else ())):
-        source_file = root / part
-        if manager.schema == 2 and part in {
-            "_manager.py",
-            "_download.py",
-            "_releases.py",
-        }:
-            source_file = root / "_compat" / "v2" / (part + ".txt")
-        files[f"{module}/{part}"] = source_file.read_text(encoding="utf-8").encode()
+    for part in parts:
+        files[f"{module}/{part}"] = (root / part).read_text(encoding="utf-8").encode()
     if package.runtime.plugin is not None:
         files[f"{module}/plugin.py"] = package.runtime.plugin.encode()
     return name, pack(files, info)
 
 
+def build(package: Package, output: Path) -> tuple[Path, str]:
+    """Build the single universal wheel offline. Never replace an existing file."""
+    name, data = render_manager(package)
+    output.mkdir(parents=True, exist_ok=True)
+    path = output / name
+    with path.open("xb") as file:
+        file.write(data)
+    return path, digest(data)
+
+
 def verify_manager(wheel: Path, manifest_sha256: str, readme: str) -> str:
-    """Reconstruct without importing the recipe, wheel, or any bundled plugin."""
+    """Reconstruct without importing the recipe, wheel, or any packaged plugin."""
     require("[0-9a-f]{64}", manifest_sha256, "manager manifest SHA-256")
-    data = local(wheel, 4 * MIB)
+    with wheel.open("rb") as stream:
+        data = bounded(stream, MAX_WHEEL)
     stem, suffix, extra = wheel.name.partition("-py3-none-any.whl")
     if not suffix or extra:
         raise ValueError("Expected a universal Python wheel")
@@ -247,14 +200,20 @@ def verify_manager(wheel: Path, manifest_sha256: str, readme: str) -> str:
             return archive.read(entry)
 
         raw = read(f"{stem}.dist-info/upstream.json")
-        check(raw, manifest_sha256, "manager manifest")
+        if digest(raw) != manifest_sha256:
+            raise ValueError("SHA-256 mismatch: manager manifest")
         doc = json.loads(raw)
+        if not isinstance(doc, dict) or doc.get("schema") != SCHEMA:
+            raise ValueError(
+                "Unsupported manager manifest. Use its reviewed source revision."
+            )
         policy = doc["runtime"]
         plugin_hash = policy.pop("plugin_sha256")
         plugin = None
         if plugin_hash is not None:
             contents = read(f"{module_name(doc['package'])}/plugin.py")
-            check(contents, plugin_hash, "plugin.py")
+            if digest(contents) != plugin_hash:
+                raise ValueError("SHA-256 mismatch: plugin.py")
             plugin = contents.decode()
     package = Package(
         name=doc["package"],

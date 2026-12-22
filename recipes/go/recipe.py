@@ -8,7 +8,7 @@ def go(platform: str) -> SDKTemplate:
     return SDKTemplate("go{version}." + platform + "." + ext, "go", ("go", "gofmt"))
 
 
-# Only assign fixed wheel tags where they describe the upstream binary.
+# These identifiers are persisted in SDK locks. They select OS and CPU.
 tags = {
     "darwin-amd64": "macosx_13_0_x86_64",
     "darwin-arm64": "macosx_13_0_arm64",
@@ -27,7 +27,7 @@ tags = {
 }
 
 
-# Other published archives can be fetched without pretending they are portable wheels.
+# Other upstream builds are available through an explicit archive selector.
 extra = (
     "aix-ppc64",
     "dragonfly-amd64",
@@ -58,7 +58,7 @@ extra = (
 
 recipe = Package(
     name="venv-go",
-    version="0.1.0",
+    version="0.2.0",
     license="BSD-3-Clause",
     runtime=Runtime(
         directories={

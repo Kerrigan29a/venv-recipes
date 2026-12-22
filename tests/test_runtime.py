@@ -5,13 +5,14 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from venv_recipes import Asset, Package, Runtime
+from venv_recipes import BinaryTemplate, GitHubReleases, Manager, Package, Runtime
 from venv_recipes._runtime import Launcher, make_writable, state_path
-from venv_recipes.runtime import runtime_files
+from venv_recipes.manager import render_manager
 
 POLICY = Runtime(
     directories={"DEMO_CACHE": "cache/demo"},
@@ -31,7 +32,7 @@ class RuntimeTests(unittest.TestCase):
         self.prefix.mkdir()
         (self.prefix / "pyvenv.cfg").touch()
         self.launcher = Launcher.from_settings(
-            "local-demo", json.dumps(POLICY.settings()), False
+            "venv-demo", json.dumps(POLICY.settings()), False
         )
         self.root = state_path(self.prefix, self.launcher.name)
 
@@ -70,7 +71,7 @@ class RuntimeTests(unittest.TestCase):
         marker = outside / "file"
         marker.touch()
         with self.assertRaises(SystemExit):
-            state_path(outside, "local-demo")
+            state_path(outside, "venv-demo")
         self.root.mkdir(parents=True)
         (self.root / "cache").symlink_to(outside, target_is_directory=True)
         with self.assertRaises(SystemExit):
@@ -130,31 +131,43 @@ class RuntimeTests(unittest.TestCase):
 
     def test_script_boundary(self) -> None:
         tag = "win_amd64"
-        asset = Asset("https://example.org/demo.zip", "demo.exe", "LICENSE", "0" * 64)
-        package = Package("local-demo", "1.2", "MIT", {tag: asset}, runtime=Runtime())
-        files = runtime_files(package, tag, "info")
-        self.assertIn(
-            b"demo = _venv_recipes_local_demo:run_0", files["info/entry_points.txt"]
-        )
-        self.assertIn(b"local-demo-clean =", files["info/entry_points.txt"])
-        compile(files["_venv_recipes_local_demo/__init__.py"], "launcher", "exec")
-        self.assertFalse(any("plugin.py" in path for path in files))
-        conflict = Asset(asset.url, "local-demo-clean.exe", "LICENSE", "0" * 64)
+        spec = BinaryTemplate("demo.zip", "demo.exe", "LICENSE")
+        manager = Manager(GitHubReleases("example/demo"), {tag: spec})
+        package = Package("venv-demo", "1.2", "MIT", manager, Runtime(), readme="Demo")
+        _, data = render_manager(package)
+        with zipfile.ZipFile(io.BytesIO(data)) as wheel:
+            scripts = wheel.read("venv_demo-1.2.dist-info/entry_points.txt")
+            self.assertIn(b"demo = _venv_recipes_venv_demo:run_0", scripts)
+            self.assertIn(b"venv-demo-clean =", scripts)
+            compile(
+                wheel.read("_venv_recipes_venv_demo/__init__.py"), "launcher", "exec"
+            )
+            self.assertFalse(any("plugin.py" in path for path in wheel.namelist()))
+        conflict = BinaryTemplate("demo.zip", "venv-demo-clean.exe", "LICENSE")
         with self.assertRaisesRegex(ValueError, "cleanup"):
-            Package(package.name, "1.2", "MIT", {tag: conflict}, runtime=Runtime())
+            Package(
+                package.name,
+                "1.2",
+                "MIT",
+                Manager(manager.source, {tag: conflict}),
+                Runtime(),
+            )
 
     @unittest.skipUnless(os.name == "posix", "POSIX process replacement")
     def test_real_launcher(self) -> None:
-        exe = self.prefix / "share/venv-recipes/local-demo/bin/demo"
+        exe = self.root / "versions/1.2/tree/bin/demo"
         exe.parent.mkdir(parents=True)
         exe.write_text(
             '#!/bin/sh\necho "$1"\necho "$DEMO_CONFIG"\necho "$DEMO_ROOT"\necho "$DEMO_TOOLS"\necho "$DEMO_UPDATE"\nexit 12\n'
         )
         exe.chmod(0o755)
         command = (
-            "import sys; from venv_recipes._runtime import Launcher; "
-            f"sys.prefix = {str(self.prefix)!r}; "
-            f"Launcher.from_settings('local-demo', {json.dumps(POLICY.settings())!r}, False).launch('demo')"
+            "from pathlib import Path; from venv_recipes._runtime import Launcher; "
+            "from venv_recipes._commands import Commands; "
+            "from venv_recipes import GitHubReleases, Manager, SDKTemplate; "
+            "policy = Manager(GitHubReleases('example/demo'), {'linux_x86_64': SDKTemplate('demo.zip', 'demo', ('demo',))}); "
+            f"launcher = Launcher.from_settings('venv-demo', {json.dumps(POLICY.settings())!r}, False); "
+            f"Commands(launcher, policy).launch('demo', Path({str(self.root)!r}), Path({str(exe.parent.parent)!r}))"
         )
         for optout in ("0", "1"):
             result = subprocess.run(

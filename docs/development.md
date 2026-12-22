@@ -38,16 +38,18 @@ Use fresh output directories for integration tests. A build intentionally refuse
 
 ## Reproduce earlier manager builds
 
-A published wheel has immutable bytes. The generator reconstructs plain GitHub SDK policies with manifest schema 2. Schema 3 covers single-command layouts, JSON catalogs, release checksum lists, additional archive selectors and manylinux tags. The verifier derives the schema from the approved policy and compares the entire wheel.
+Use the **reviewed Git revision for the release**. It fixes the entire generator, the Python runtime copied into the manager, the recipe, README, plugin and approved hash. Keep the revision with the release record. Unpack it in a separate directory and run its own build and verification instructions. No archived Python templates or runtime selection by feature are needed in the current generator.
 
-The [schema 2 templates](../venv_recipes/_compat/v2/) preserve the earlier Python sources only where the two runtimes differ. Keep them byte-for-byte reproducible. Before changing another shared file, check which public wheels include it. Preserve its previous source for the older schema or plan a new release of every affected manager. Test the generator installed from its own distribution as well as the checkout.
+The [0.1.0 catalog snapshot](https://github.com/Kerrigan29a/venv-recipes/tree/71525c149a7469259f235c3ebb3d0a2a2ada0fd5) reproduces the four original TestPyPI wheels. Its build command used an explicit manager switch. Its [recipe guide](https://github.com/Kerrigan29a/venv-recipes/blob/71525c149a7469259f235c3ebb3d0a2a2ada0fd5/docs/recipes.md#build-the-manager) and requirements files belong together. The current generator accepts the current manifest format only. Never use a candidate wheel as a source of trusted runtime code.
+
+A shared runtime edit can change every wheel, even when a recipe and its manifest are unchanged. Compare the rebuilt bytes with the base commit and record a new manager version or packaging revision and hash for each changed release. A documentation edit outside the wheel has no such effect. See [release planning](publishing.md#prepare-the-pull-request).
 
 ## Adding an archive format
 
-Choose the official asset for each recipe and target based on its verification evidence, contents and download size. Add support for formats as recipes need them. A third-party decoder is fine in the disposable environment used to build or verify a wheel. Document the required extra in the recipe's README.
+Choose the official asset for each recipe and target based on its verification evidence, contents and download size. Add support for formats as recipes need them. A third-party decoder is fine in the disposable environment used to inspect an archive. Document the required extra in the recipe's README.
 
 1. For a new tar compression method, register a reader in [archives.py](../venv_recipes/archives.py). Commands and SDKs share these readers. Load the decoder only when a selected target needs it. Return a stream so large SDKs can be processed incrementally. A different container may need its own member and link handling.
 2. If a reader needs a package, review it, declare a pinned extra in [pyproject.toml](../pyproject.toml), update `uv.lock` and document the installation command. A future Brotli recipe could use this approach. Keep the choice of dependency in the trusted engine. Never install packages or import arbitrary modules named by a received wheel.
-3. Check that the reader is available before downloading, then verify the pinned archive bytes before decoding. Preserve size limits, path checks and deterministic reconstruction. Cover builds and verification with a small local archive. Test missing dependencies and unrelated targets too.
+3. Check that the reader is available before downloading, then verify the pinned archive bytes before decoding. Preserve size limits, path checks and deterministic reconstruction. Test both measurement and installation with the same small local archive. Test missing dependencies and unrelated targets too.
 
-Bundled wheels carry no decoder dependencies. For managers, declare any required decoder in [the generated metadata](../venv_recipes/manager.py) with exact versions and Python markers. Include its wheel hashes in the reviewed lock. Test first use, offline mode, an altered archive, a forged local receipt and a clean installation on the oldest supported Python.
+Declare any required decoder in [the generated metadata](../venv_recipes/manager.py) with exact versions and Python markers. Include its wheel hashes in the reviewed lock. Test first use, offline mode, an altered archive, a forged local receipt and a clean installation on the oldest supported Python.

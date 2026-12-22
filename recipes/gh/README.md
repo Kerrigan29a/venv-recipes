@@ -9,13 +9,13 @@ Use Python 3.9 or newer. This manager uses only the standard library. The packag
 ```sh
 uv venv .venv
 source .venv/bin/activate
-uv --no-config pip install --default-index https://test.pypi.org/simple/ --only-binary=:all: --no-deps venv-gh==0.1.0
+uv --no-config pip install --default-index https://test.pypi.org/simple/ --only-binary=:all: --no-deps venv-gh==0.2.0
 gh --version
 ```
 
-On Windows, activate with `.\.venv\Scripts\Activate.ps1` in PowerShell. This example uses the [TestPyPI preview](https://test.pypi.org/project/venv-gh/0.1.0/). Once the same release is available on PyPI, use `uv pip install --only-binary=:all: venv-gh==0.1.0`. Keep the two indexes separate.
+On Windows, activate with `.\.venv\Scripts\Activate.ps1` in PowerShell. This example uses the [TestPyPI preview](https://test.pypi.org/project/venv-gh/0.2.0/). Once the same release is available on PyPI, use `uv pip install --only-binary=:all: venv-gh==0.2.0`. Keep the two indexes separate.
 
-Installing by name trusts the Python wheel. For a pinned installation, obtain [requirements.txt](https://github.com/Kerrigan29a/venv-recipes/blob/main/recipes/gh/requirements.txt) from a reviewed commit matching this release. In the install command, replace `venv-gh==0.1.0` with `--require-hashes -r requirements.txt` **before running any package code**.
+Installing by name trusts the Python wheel. For a pinned installation, obtain [requirements.txt](https://github.com/Kerrigan29a/venv-recipes/blob/main/recipes/gh/requirements.txt) from a reviewed commit matching this release. In the install command, replace `venv-gh==0.2.0` with `--require-hashes -r requirements.txt` **before running any package code**.
 
 ## Manage versions
 
@@ -52,7 +52,7 @@ Add `--archive PATH` to the first command for an offline install. `venv-gh lock`
 To reconstruct the manager itself before installation, use a trusted generator and matching README with the downloaded wheel.
 
 ```sh
-venv-recipes verify-manager venv_gh-0.1.0-py3-none-any.whl --manifest-sha256 78148474f21d2af9cec873b90263b3a88a4ec5b329f250d7d9444bc195fccc71 --readme recipes/gh/README.md
+venv-recipes verify-manager venv_gh-0.2.0-py3-none-any.whl --manifest-sha256 6d1b3e9380e35bed0e3763cc0998a2f1a23d30616f0ad77c9afeb6e70f7204df --readme recipes/gh/README.md
 ```
 
 ## Platforms and downloads

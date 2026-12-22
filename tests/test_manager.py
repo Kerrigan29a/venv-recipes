@@ -20,8 +20,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 from urllib.response import addinfourl
 
-from scripts import catalog, release
-from venv_recipes import SDK, GitHubReleases, Manager, Package, Runtime, SDKTemplate
+from venv_recipes import GitHubReleases, Manager, Package, Runtime, SDKTemplate
 from venv_recipes._commands import Commands
 from venv_recipes._download import (
     RECEIPT,
@@ -37,16 +36,15 @@ from venv_recipes._releases import Release
 from venv_recipes._runtime import Launcher
 from venv_recipes._selection import Selection
 from venv_recipes._transfer import Redirects
-from venv_recipes.build import build
 from venv_recipes.manager import (
+    build,
     manifest,
+    measure,
     render_manager,
-    sdk_hash,
+    save_sdk,
     verify_manager,
 )
-from venv_recipes.sources import digest
-from venv_recipes.verify import verify
-from venv_recipes.wheel import pack
+from venv_recipes.wheel import digest, pack
 
 TAG = "linux_x86_64"
 SOURCE = GitHubReleases("example/demo")
@@ -93,23 +91,21 @@ class ManagerTests(unittest.TestCase):
         self.file = self.root / "demo.tar.gz"
         self.data = archive()
         self.file.write_bytes(self.data)
-        self.sdk = SDK(URL, "demo", ("tool", "other"), digest(self.data))
-        self.native = Package(
+        self.template = SDKTemplate("demo.tar.gz", "demo", ("tool", "other"))
+        self.manager = Manager(SOURCE, {TAG: self.template}, (CDN,))
+        self.package = Package(
             PROJECT,
             "1.2.3",
             "MIT",
-            {TAG: self.sdk},
-            release_url=RELEASE,
+            self.manager,
             runtime=Runtime(plugin="raise RuntimeError('never import')\n"),
             readme=README,
         )
-        self.pin = sdk_hash(self.native, TAG, self.root)
-        self.template = SDKTemplate("demo.tar.gz", "demo", self.sdk.commands)
-        self.manager = Manager(SOURCE, {TAG: self.template}, (CDN,))
-        self.package = replace(
-            self.native, release_url=None, targets={}, manager=self.manager
+        self.sha = digest(self.data)
+        self.target = measure(
+            self.manager.target(TAG, "1.2.3", self.sha), (), self.root
         )
-        self.target = self.manager.target(TAG, "1.2.3", self.sdk.sha256, self.pin)
+        self.pin = self.target.lock()["receipt_sha256"]
         self.selection = Selection(self.manager, TAG, self.state)
         self.launcher = Launcher.from_settings(
             PROJECT, json.dumps(Runtime().settings()), False
@@ -129,8 +125,7 @@ class ManagerTests(unittest.TestCase):
         return dest / "tree"
 
     def build(self) -> tuple[Path, str]:
-        [(wheel, sha)] = build(self.package, ["any"], None, self.root / "dist")
-        return wheel, sha
+        return build(self.package, self.root / "dist")
 
     def test_build_offline_and_verify_without_importing(self) -> None:
         self.file.unlink()
@@ -228,36 +223,11 @@ class ManagerTests(unittest.TestCase):
         )
         self.assertEqual(lock.read_text(), f"{wheel.as_uri()} --hash=sha256:{sha}\n")
 
-    def test_bundled_sdk_release_url_is_bound_to_runtime(self) -> None:
-        [(wheel, sha)] = build(self.native, [TAG], self.root, self.root / "dist")
-        self.assertEqual(
-            verify(
-                wheel,
-                self.file,
-                sdk=self.sdk.commands,
-                readme=README,
-                runtime_sha256=self.native.runtime_sha256,
-                sha256=self.sdk.sha256,
-            ),
-            sha,
-        )
-        with self.assertRaisesRegex(ValueError, "Runtime"):
-            verify(
-                wheel,
-                self.file,
-                sdk=self.sdk.commands,
-                readme=README,
-                runtime_sha256=replace(self.native, release_url=None).runtime_sha256,
-                sha256=self.sdk.sha256,
-            )
-
     def test_reject_ambiguous_or_incomplete_declarations(self) -> None:
         with self.assertRaisesRegex(ValueError, "templates"):
             Manager(SOURCE, {})
         with self.assertRaisesRegex(ValueError, "redirect"):
             replace(self.manager, redirect_hosts=("*.example.org",))
-        with self.assertRaisesRegex(ValueError, "release URL"):
-            replace(self.package, release_url=RELEASE)
         with self.assertRaisesRegex(ValueError, "conflicts"):
             replace(
                 self.package,
@@ -273,8 +243,8 @@ class ManagerTests(unittest.TestCase):
                     ("macosx_12_0_arm64", "macosx_14_0_arm64"), self.template
                 ),
             )
-        with self.assertRaisesRegex(ValueError, "manager"):
-            render_manager(self.native)
+        with self.assertRaisesRegex(ValueError, "README"):
+            render_manager(replace(self.package, readme=None))
 
     def test_first_use_download_and_offline_reuse(self) -> None:
         response = addinfourl(
@@ -320,13 +290,11 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(list(self.selection.versions.iterdir()), [])
 
     def test_interruption_resumes_in_a_new_manager_and_keeps_the_old_sdk(self) -> None:
-        self.cli(
-            "use", "1.2.4", "--archive", str(self.file), "--sha256", self.sdk.sha256
-        )
+        self.cli("use", "1.2.4", "--archive", str(self.file), "--sha256", self.sha)
         length = len(self.data)
         first = Message()
         first["Content-Length"] = str(length)
-        part = self.state / "cache/downloads" / (self.sdk.sha256 + ".part")
+        part = self.state / "cache/downloads" / (self.sha + ".part")
         with (
             patch("venv_recipes._download.archive_entries") as unpack,
             patch("time.sleep", side_effect=KeyboardInterrupt),
@@ -354,7 +322,7 @@ class ManagerTests(unittest.TestCase):
         self.assertFalse(part.exists())
 
     def test_disk_full_during_extraction_can_recover_offline(self) -> None:
-        part = self.state / "cache/downloads" / (self.sdk.sha256 + ".part")
+        part = self.state / "cache/downloads" / (self.sha + ".part")
         response = addinfourl(io.BytesIO(self.data), Message(), URL, 200)
         with (
             patch("urllib.request.OpenerDirector.open", return_value=response) as net,
@@ -389,7 +357,7 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(self.selection.current(), self.target)
 
     def test_partial_download_cannot_overwrite_another_file(self) -> None:
-        part = self.state / "cache/downloads" / (self.sdk.sha256 + ".part")
+        part = self.state / "cache/downloads" / (self.sha + ".part")
         part.parent.mkdir(parents=True)
         with patch("urllib.request.build_opener") as network:
             os.link(self.file, part)
@@ -537,7 +505,7 @@ class ManagerTests(unittest.TestCase):
             patch.object(
                 GitHubReleases,
                 "resolve",
-                return_value=Release("1.2.3", False, {"demo.tar.gz": self.sdk.sha256}),
+                return_value=Release("1.2.3", False, {"demo.tar.gz": self.sha}),
             ),
             patch.object(Commands, "launch", return_value=17) as execute,
             patch("urllib.request.build_opener") as network,
@@ -545,7 +513,7 @@ class ManagerTests(unittest.TestCase):
         ):
             with patch("sys.argv", [PROJECT, "info"]):
                 self.assertEqual(self.installer.run(), 0)
-                self.assertIn(self.sdk.sha256, stdout.getvalue())
+                self.assertIn(self.sha, stdout.getvalue())
                 self.assertFalse(self.state.exists())
             with (
                 patch("sys.argv", [PROJECT, "check"]),
@@ -594,16 +562,10 @@ class ManagerTests(unittest.TestCase):
         with zipfile.ZipFile(windows, "w") as z:
             z.writestr("root/LICENSE", "License")
             z.writestr("root/bin/tool.exe", "command")
-        sdk = SDK(
-            "https://example.org/windows.zip",
-            "root",
-            ("tool",),
-            digest(windows.read_bytes()),
-        )
         tag = "win_amd64"
-        pin = sdk_hash(replace(self.native, targets={tag: sdk}), tag, self.root)
-        target = Target(
-            tag, sdk.url, sdk.sha256, sdk.root, {"tool": "tool.exe"}, "1.2.3", pin
+        manager = Manager(SOURCE, {tag: SDKTemplate("windows.zip", "root", ("tool",))})
+        target = measure(
+            manager.target(tag, "1.2.3", digest(windows.read_bytes())), (), self.root
         )
         with (
             patch("platform.system", return_value="Windows"),
@@ -625,77 +587,6 @@ class ManagerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Unsupported host"):
                 select_host({host_key(tag): tag})
 
-    def test_publish_only_the_pinned_reconstructed_manager(self) -> None:
-        base = self.root / "candidate"
-        self.assertEqual(release.platforms(self.package), ["any"])
-        with (
-            patch("urllib.request.build_opener") as net,
-            patch.object(
-                GitHubReleases,
-                "resolve",
-                return_value=Release("1.2.3", False, {"demo.tar.gz": self.sdk.sha256}),
-            ),
-        ):
-            net.return_value.open.return_value = addinfourl(
-                io.BytesIO(self.data), Message(), URL, 200
-            )
-            self.assertEqual(
-                release.prepare(self.package, release.MAIN, set(), base), "preview"
-            )
-            net.return_value.open.assert_called_once()
-        plan = (PROJECT, self.package.version, "any")
-        files = catalog.inspect_wheels(base, *plan)
-        self.assertEqual(len(files), 1)
-        with (
-            chdir(self.root),
-            patch.object(catalog, "index_files", return_value={}) as index,
-        ):
-            with self.assertRaisesRegex(ValueError, "wheel pin"):
-                catalog.inspect(self.root, *plan)
-            index.assert_not_called()
-            lock = Path("recipes/demo/requirements.txt")
-            lock.parent.mkdir(parents=True)
-            lock.write_text(
-                f"{PROJECT}==1.2.3 --hash=sha256:{next(iter(files.values()))}\n"
-            )
-            self.assertEqual(
-                json.loads(catalog.inspect(self.root, *plan)["expected"]), files
-            )
-        with (
-            patch.object(
-                GitHubReleases,
-                "resolve",
-                return_value=Release("1.2.3", False, {"demo.tar.gz": None}),
-            ),
-            self.assertRaisesRegex(ValueError, "published SHA-256"),
-        ):
-            release.prepare(self.package, release.MAIN, set(), base)
-
-    def test_promote_exact_manager_bytes_without_resolving_new_sdks(self) -> None:
-        name, raw = render_manager(self.package)
-        request = f"{PROJECT}=={self.package.wheel_version}"
-        files = {name: digest(raw)}
-        with (
-            patch.object(release, "resolve_sdks") as resolve,
-            patch.object(release, "published", return_value=files) as index,
-        ):
-            target = self.root / "approved"
-            self.assertEqual(
-                release.prepare(self.package, release.MAIN, set(), target, request),
-                "preview",
-            )
-            self.assertEqual((target / name).read_bytes(), raw)
-            index.assert_called_once_with(release.TEST, self.package)
-            for i, existing in enumerate(({}, {name: PIN}, {**files, "extra": PIN})):
-                index.return_value = existing
-                with self.assertRaisesRegex(ValueError, "match TestPyPI"):
-                    release.prepare(
-                        self.package, release.MAIN, set(), self.root / str(i), request
-                    )
-            with self.assertRaisesRegex(ValueError, "selected release"):
-                release.prepare(self.package, release.MAIN, set(), target, "other==1")
-            resolve.assert_not_called()
-
     def cli(self, *args: str) -> str:
         with (
             patch("sys.prefix", str(self.prefix)),
@@ -708,7 +599,7 @@ class ManagerTests(unittest.TestCase):
 
     def test_select_latest_on_first_use_then_keep_it_offline(self) -> None:
         progress = Progress()
-        release = Release("2.0.0", False, {"demo.tar.gz": self.sdk.sha256})
+        release = Release("2.0.0", False, {"demo.tar.gz": self.sha})
         with (
             patch.object(GitHubReleases, "resolve", return_value=release) as resolve,
             patch("urllib.request.build_opener") as network,
@@ -735,7 +626,7 @@ class ManagerTests(unittest.TestCase):
             )
 
     def test_list_prereleases_unavailable_assets_and_unhashed_versions(self) -> None:
-        available = Release("2.1.0", False, {"demo.tar.gz": self.sdk.sha256})
+        available = Release("2.1.0", False, {"demo.tar.gz": self.sha})
         results = [
             Release("3.0.0-rc1", True, {}),
             available,
@@ -743,7 +634,9 @@ class ManagerTests(unittest.TestCase):
             Release("1.0.0", False, {"demo.tar.gz": None}),
         ]
         with (
-            patch.object(GitHubReleases, "resolve", return_value=available),
+            patch.object(
+                GitHubReleases, "latest_version", return_value=available.version
+            ),
             patch.object(GitHubReleases, "releases", return_value=results),
         ):
             stable = self.cli("list")
@@ -755,9 +648,7 @@ class ManagerTests(unittest.TestCase):
             self.assertFalse(self.state.exists())
 
     def test_verification_failure_never_changes_active_version(self) -> None:
-        self.cli(
-            "use", "1.2.3", "--archive", str(self.file), "--sha256", self.sdk.sha256
-        )
+        self.cli("use", "1.2.3", "--archive", str(self.file), "--sha256", self.sha)
         with patch("urllib.request.build_opener") as network:
             with self.assertRaisesRegex(SystemExit, "SHA-256"):
                 self.cli("use", "1.2.4", "--archive", str(self.file), "--sha256", PIN)
@@ -785,9 +676,7 @@ class ManagerTests(unittest.TestCase):
         ):
             self.cli("use", "--lock", str(lock), "--archive", str(self.file))
             self.assertEqual(json.loads(self.cli("lock")), self.target.lock())
-            self.cli(
-                "use", "1.2.4", "--archive", str(self.file), "--sha256", self.sdk.sha256
-            )
+            self.cli("use", "1.2.4", "--archive", str(self.file), "--sha256", self.sha)
             with self.assertRaisesRegex(SystemExit, "match"):
                 self.cli("check", "--lock", str(lock))
             self.cli("use", "--lock", str(lock))
@@ -853,9 +742,7 @@ class ManagerTests(unittest.TestCase):
     def test_missing_redirected_or_damaged_state_never_falls_back_to_latest(
         self,
     ) -> None:
-        self.cli(
-            "use", "1.2.3", "--archive", str(self.file), "--sha256", self.sdk.sha256
-        )
+        self.cli("use", "1.2.3", "--archive", str(self.file), "--sha256", self.sha)
         active = self.state / "active"
         active.unlink()
         with patch.object(GitHubReleases, "resolve") as resolve:
@@ -877,22 +764,55 @@ class ManagerTests(unittest.TestCase):
                 self.selection.launch_target("tool", Progress())
             resolve.assert_not_called()
 
-    def test_derived_lock_and_standalone_local_sdk(self) -> None:
-        from venv_recipes.manager import local_sdk, measure, save_sdk
-
-        target = self.manager.target(TAG, "1.2.3", self.sdk.sha256)
+    def test_derived_lock_and_verified_archive(self) -> None:
+        target = self.manager.target(TAG, "1.2.3", self.sha)
         with patch("urllib.request.build_opener") as network:
             self.assertEqual(measure(target, (), self.root), self.target)
             relative = self.root / "downloads"
             path, sha = save_sdk(self.manager, target, relative, self.root)
             self.assertEqual(digest(path.read_bytes()), sha)
-            native = local_sdk(self.package, [target])
-            self.assertTrue(native.local_only)
-            self.assertEqual(native.version, target.version)
-            self.assertEqual(native.targets[TAG], self.sdk)
-            self.assertIsNone(native.manager)
-            [(wheel, _)] = build(native, [TAG], relative, self.root / "local-sdk")
-            self.assertIn("demo_manager_sdk", wheel.name)
-            with self.assertRaisesRegex(ValueError, "numeric"):
-                local_sdk(self.package, [replace(target, version="1.2.3-rc1")])
+            with self.assertRaises(FileExistsError):
+                save_sdk(self.manager, target, relative, self.root)
             network.assert_not_called()
+
+    def test_full_check_hashes_each_file_once_and_warm_launch_only_the_command(
+        self,
+    ) -> None:
+        from venv_recipes._sdk_tree import copy_hash
+
+        folder = self.extract(self.target, self.file)
+        with patch("venv_recipes._download.copy_hash", wraps=copy_hash) as hashes:
+            check_installation(folder, self.target, None, workers=2)
+            self.assertEqual(hashes.call_count, 4)
+            hashes.reset_mock()
+            check_installation(folder, self.target, "tool")
+            self.assertEqual(hashes.call_count, 1)
+        with self.assertRaisesRegex(ValueError, "Unknown SDK command"):
+            check_installation(folder, self.target, "missing")
+        # A self-consistent tree digest must not excuse a mismatched command digest.
+        path = folder / RECEIPT
+        receipt = json.loads(path.read_bytes())
+        receipt["commands"]["other"] = PIN
+        path.write_text(json.dumps(receipt))
+        changed = replace(self.target, receipt_sha256=digest(path.read_bytes()))
+        with self.assertRaisesRegex(ValueError, "command changed"):
+            check_installation(folder, changed, None)
+
+    def test_listing_ignores_a_checksum_outage_but_installation_fails(self) -> None:
+        manager = replace(self.manager, source=replace(SOURCE, checksums="sums.txt"))
+        self.installer = Commands(self.launcher, manager)
+        upstream = Release("1.2.3", False, {"demo.tar.gz": self.sha, "sums.txt": PIN})
+        with (
+            patch.object(GitHubReleases, "_metadata_for", return_value=upstream),
+            patch.object(GitHubReleases, "releases", return_value=[upstream]),
+            patch(
+                "venv_recipes._releases.download",
+                side_effect=OSError("checksum unavailable"),
+            ) as download,
+        ):
+            self.assertIn("latest stable", self.cli("list"))
+            download.assert_not_called()
+            with self.assertRaisesRegex(SystemExit, "checksum unavailable"):
+                self.cli("use", "stable")
+            download.assert_called_once()
+            self.assertIsNone(self.selection.active())

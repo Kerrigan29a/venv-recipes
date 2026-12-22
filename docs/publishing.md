@@ -6,10 +6,10 @@ To set up another repository or use per-project Trusted Publishing, follow [Run 
 
 ## Prepare the pull request
 
-1. Edit `recipe.py`, `plugin.py` or `README.md` under `recipes/<directory>/`. The [planner](../scripts/release.py) compares both endpoints of the push. Renames select the new path. Deleting a recipe leaves published versions in place.
-2. Check the [release checklist](recipes.md#release-checklist). For a new bundled upstream release, update the version and hashes. Refresh the [runtime digest](security.md#approve-the-launcher) after changing the distribution name, release URL, runtime settings or plugin. For [managers](recipes.md#sdk-managers), review the source, templates, manifest and adjacent `requirements.txt`. A manager release changes the Python distribution. New SDK versions are discovered at runtime.
-3. For changes to the bytes of an existing release, increment `revision`. For example, `revision=1` makes `1.2.3.post1`. The package README is part of the wheel. If a change to the shared generator affects wheels, bump the affected recipes explicitly.
-4. Review the pull request and merge it. Follow **Actions → Check and publish changed recipes**. Check the package page on each index after its first successful upload.
+1. Edit the manager in `recipes/<directory>/`. The package README, launcher code and optional plugin are part of the wheel. A new upstream release following the same policy needs no package update.
+2. Run the [release checklist](recipes.md#release-checklist). For changed manager bytes, set a new version or increment `revision`. For example, `revision=1` makes `1.2.3.post1`. Update the manifest digest in the README, build the manager offline and review the SHA-256 in the adjacent `requirements.txt`. Set `local_only=True` to keep a manager out of both indexes.
+3. Before merge and on the resulting push, the [planner](../scripts/release.py) rebuilds the eligible catalog offline. It reads the approved pins at the base commit as data. It skips identical releases, including comment-only edits and directory renames. A changed wheel with the same version or a missing approval stops publication. The error lists affected managers. A shared runtime change can require several deliberate version updates.
+4. Review the pull request and merge it. Follow **Actions → Check and publish changed recipes**. Deleting a recipe leaves published versions in place. Keep the [reviewed source revision](development.md#reproduce-earlier-manager-builds) with each release.
 
 ## What triggers a release
 
@@ -26,7 +26,7 @@ GitHub must report a [merged pull request associated with the push tip](https://
 
 ## Stop at TestPyPI
 
-Include `[testpypi-only]` in the **final commit message on main**. For a squash merge, check the message in the merge dialog. A marker confined to a PR comment or an earlier commit has no effect. It applies to every recipe in that merge. Re-running the same push keeps the restriction. Check that `verify-testpypi` succeeded and both production jobs were skipped.
+Include `[testpypi-only]` in the **final commit message on main**. For a squash merge, check the message in the merge dialog. A marker confined to a PR comment or an earlier commit has no effect. It applies to every recipe in that merge. Staging contacts only TestPyPI for index checks. Production name or digest conflicts will surface at promotion. Re-running the same push keeps the restriction. Check that `verify-testpypi` succeeded and both production jobs were skipped.
 
 To publish one staged release later, use **Actions → Check and publish changed recipes → Run workflow** on `main` and enter the exact distribution and version in **promote**. With [GitHub CLI](https://cli.github.com/manual/gh_workflow_run), substitute your repository and release in this command.
 
@@ -34,27 +34,21 @@ To publish one staged release later, use **Actions → Check and publish changed
 gh workflow run publish.yml --repo OWNER/REPOSITORY --ref main -f 'promote=venv-demo==0.1.0'
 ```
 
-Follow the new run through `verify-pypi`. The command starts a workflow and needs no local PyPI credential. It works only in the active catalog token model. Keep the matching version, recipe, wheel inputs and hashes on `main` until promotion. The workflow reconstructs the wheels and compares every filename and SHA-256 with TestPyPI. For a manager this step needs no SDK downloads. A missing, extra, yanked or changed wheel stops promotion. Only missing files can be uploaded to PyPI. Manual promotion never writes to TestPyPI.
+Follow the new run through `verify-pypi`. The command starts a workflow and needs no local PyPI credential. It works only in the active catalog token model. Keep the matching version, recipe, wheel inputs and hashes on `main` until promotion. The workflow reconstructs the manager and compares its filename and SHA-256 with TestPyPI without downloading an SDK. A missing, extra, yanked or changed wheel stops promotion. If PyPI already contains the approved wheel, the upload is skipped. Manual promotion never writes to TestPyPI.
 
 ## What the workflow checks
 
-For an SDK manager the plan lists only `any`. Preparation resolves the current stable release once and uses the runtime's HTTPS and redirect policy to read each target archive. It checks the published SHA-256 before decoding, measures the SDK in a stream, logs the receipt digest and discards the temporary archive. No upstream executable runs. Inspection requires the pure Python wheel to match a reviewed hash committed under `recipes/`. The dependency wheels and SDKs stay out of the upload.
+The plan carries one recipe, distribution name and version per candidate. Each candidate has exactly one `py3-none-any` wheel. Upstream executables and dependency wheels stay out of the upload.
 
-1. [Preparation](../.github/workflows/publish.yml) checks upstream pins and reconstructs every eligible wheel without either index credential. All selected builds must finish successfully and provide artifacts from the current attempt.
-2. [Inspection](../scripts/catalog.py) reads each artifact by ID on a fresh runner. It checks filenames, project and version metadata, upload sizes and SHA-256 digests, then compares both [index release records](https://docs.pypi.org/api/json/). Each distribution proceeds independently after preparation.
-3. The [upload jobs](../.github/workflows/catalog.yml) each download one artifact and use the pinned [PyPA publisher](https://github.com/pypa/gh-action-pypi-publish) with the corresponding environment secret. They have no checkout, repository permissions or OIDC permission. They never run recipe code.
-4. A separate job waits for TestPyPI to report the complete set of filenames and digests before PyPI can receive the wheels. The last job checks the same set on PyPI. A consumer can also [verify a wheel against the upstream archive](security.md).
+1. [Preparation](../.github/workflows/publish.yml) builds and independently reconstructs the manager without publication credentials. For a new release or explicit rehearsal it resolves the current stable release once, checks the archive SHA-256 for each managed target and measures the installation without running native code. All selected builds must finish successfully and provide artifacts from the same run attempt.
+2. [Inspection](../scripts/catalog.py) reads each artifact by ID on a fresh runner. It checks the filename, metadata, size, pure Python tag and SHA-256 against the owning recipe's approved pin. It checks the [index release records](https://docs.pypi.org/api/json/) for the requested destination. A rehearsal checks both indexes without uploading.
+3. Each [upload job](../.github/workflows/catalog.yml) downloads the same immutable artifact by ID and uses the pinned [PyPA publisher](https://github.com/pypa/gh-action-pypi-publish) with a dedicated environment secret. These jobs have no checkout, repository permissions or OIDC permission. They never run recipe code.
+4. A separate job checks the exact wheel and digest on TestPyPI. Production requires that check and explicit authorization from the release mode. After a PyPI upload another job checks its public release record. See [verification](security.md) for the corresponding consumer checks.
 
 ## Recover a partial release
 
-For a transient failure or partial upload, **re-run all jobs on the original release run**. Each index receives only missing files. Matching releases skip the upload. An unexpected file, a yanked file or a different digest stops that distribution. Investigate discrepancies before making a new revision. A failed readback cannot undo a public upload.
+If some projects succeeded and others failed, **re-run all jobs on the original release run**. Each manager is checked separately. An exact match on TestPyPI avoids repeat downloads of upstream archives. Only a missing release is uploaded. An unexpected file, a yanked file or a different digest stops that distribution. Investigate discrepancies before making a new revision. A failed readback cannot undo a public upload.
 
 If a token is missing, check the [environment secret names](own-catalog.md#account-tokens) and the [named secrets passed to the reusable workflow](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#passing-inputs-and-secrets-to-a-reusable-workflow). The caller must pass each name even when the value exists only in the upload environment. Keep the two tokens in their respective environments.
 
-If the fix changes the workflow itself, a rerun of an old commit still uses its original workflow. Merge the fix with a change to each affected recipe. A clarification in the `recipe.py` docstring can select a release without changing the wheel. Compare the rebuilt digests with the original build before retrying a partial release.
-
-## Local targets
-
-The [platform policy](../venv_recipes/platforms.py) applies the same allowlist during planning and inspection. [Warehouse](https://github.com/pypi/warehouse/blob/main/warehouse/utils/wheel.py) accepts `linux_armv6l` and `linux_armv7l` alongside supported manylinux and musllinux tags. Generic tags such as `linux_x86_64` stay local. Establish a compatible baseline before claiming [manylinux support](https://peps.python.org/pep-0600/). [Archive selectors and host-specific builds](recipes.md#upstream-archives) stay outside the release plan.
-
-Set `local_only=True` when redistribution or the [default file size limit](https://docs.pypi.org/project-management/storage-limits/) prevents upload. The planner reports skipped wheel targets. A release tag without any eligible target fails.
+An old run uses its original workflow. If a fix requires a new workflow revision, merge the fix with an explicit new manager version or revision for each affected recipe. A comment alone cannot request another upload.

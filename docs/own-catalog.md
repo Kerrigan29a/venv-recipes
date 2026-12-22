@@ -1,6 +1,6 @@
 # Run your own catalog with GitHub Actions and PyPI
 
-Use one GitHub repository to publish a separate PyPI project for each recipe. Both models build from pinned releases and check TestPyPI before uploading to PyPI. Choose one model for the repository.
+Use one GitHub repository to publish a separate PyPI project for each recipe. Both models build from reviewed manager sources and check TestPyPI before uploading to PyPI. Choose one model for the repository.
 
 | Decision | [Account tokens](#account-tokens) | [Trusted Publishing](#trusted-publishing) |
 |---|---|---|
@@ -31,15 +31,16 @@ In **Advanced Security**, enable private vulnerability reporting, secret scannin
 Clone your copy and remove any recipe directories you do not plan to maintain. Check [permission to redistribute the packaging code](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository) and the license of each upstream binary. Keep [the catalog](../recipes/README.md) in sync with your recipes.
 
 - Pick a [distribution name](https://docs.pypi.org/project-management/choosing-a-name/) you control or can register on **both** indexes. A fork gives you no rights to the original PyPI names. Set `Package.name` in the [recipe](recipes.md), then update wheel filenames, cleanup commands, tests and package documentation.
-- Replace `https://github.com/Kerrigan29a/venv-recipes` with your repository URL in [pyproject.toml](../pyproject.toml), [venv_recipes/runtime.py](../venv_recipes/runtime.py) and the package READMEs you keep. Leave the upstream download and checksum URLs intact. The verifier reconstructs these metadata bytes, so use a trusted copy of your own generator for verification.
-- For a wrapped command or SDK, recompute the [runtime digest](security.md#approve-the-launcher) after renaming it. Put the result in that recipe's README wherever it supplies `--runtime-sha256`.
-- For an [SDK manager](recipes.md#sdk-managers), update the manifest digest, rebuild the wheel and refresh the first line of the recipe's `requirements.txt`. A changed project name or source URL changes the wheel bytes.
+- Replace `https://github.com/Kerrigan29a/venv-recipes` with your repository URL in [pyproject.toml](../pyproject.toml), [venv_recipes/manager.py](../venv_recipes/manager.py) and the package READMEs you keep. Leave the upstream download and checksum URLs intact. The verifier reconstructs these metadata bytes, so use a trusted copy of your own generator for verification.
+- For each [manager](recipes.md#sdk-managers), update the manifest digest, rebuild the wheel and refresh the first line of the recipe's `requirements.txt`. A changed project name or source URL changes the wheel bytes.
 
 For example, if your recipe lives in `recipes/demo/`, run these commands from the repository root. They use uv to select Python 3.14. You can also use an existing Python 3.11 or newer. The first command executes the trusted recipe.
 
 ```bash
-uv run --no-project --python 3.14 python -m venv_recipes runtime-hash recipes/demo
-# Update the digest in recipes/demo/README.md before running the tests.
+uv run --no-project --python 3.14 python -m venv_recipes manager-hash recipes/demo
+# Review and update the manifest digest in recipes/demo/README.md.
+uv run --no-project --python 3.14 python -m venv_recipes build recipes/demo --out-dir dist/new
+# Review the wheel and update recipes/demo/requirements.txt with its SHA-256.
 uv run --no-project --python 3.14 python -m unittest discover -s tests -v
 ```
 
@@ -47,9 +48,9 @@ uv run --no-project --python 3.14 python -m unittest discover -s tests -v
 
 Merge the setup changes into your own `main` while publication is paused. Choose **Actions → Check and publish changed recipes → Run workflow → main**. Leave **promote** empty. This [manual run](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) previews the entire eligible catalog without PyPI credentials. An explicit [promotion](publishing.md#stop-at-testpypi) requires the active account-token model and a complete TestPyPI release.
 
-Expect successful checks, preparation and inspection for each eligible distribution, with both upload jobs skipped. Anyone with repository read access can [download the artifacts](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts). A preview checks public index records and cannot test upload credentials. If there are no artifacts, check [local-only targets](publishing.md#local-targets).
+Expect successful checks, preparation and inspection for each eligible distribution, with both upload jobs skipped. Anyone with repository read access can [download the artifacts](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts). A preview checks public index records and cannot test upload credentials. If a manager is absent, check its `local_only` setting.
 
-Enabling publication leaves earlier previews untouched. For the first release, merge a new change to `recipe.py`, `plugin.py` or the recipe's own `README.md`. A catalog table edit alone selects no packages.
+Enabling publication leaves earlier previews untouched. For the first release, add the recipe in a new PR or increment its manager version or packaging revision and review the new hash. A comment or catalog edit alone selects no packages.
 
 ## Connect your accounts
 
@@ -90,7 +91,7 @@ git tag -a demo-v1.2.3.post1 "${RELEASE_COMMIT:?}" -m "Release acme-demo 1.2.3.p
 git push origin refs/tags/demo-v1.2.3.post1
 ```
 
-The tag run rebuilds the wheels and compares all filenames and SHA-256 digests with TestPyPI before uploading to PyPI. Repeat the publisher setup only when adding a distribution.
+The tag run rebuilds the manager and checks its filename and SHA-256 against TestPyPI before uploading to PyPI. Repeat the publisher setup only when adding a distribution.
 
 ## Verify or pause publication
 

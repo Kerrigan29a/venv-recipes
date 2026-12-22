@@ -6,11 +6,11 @@ import unittest
 from dataclasses import replace
 from unittest.mock import patch
 
-from venv_recipes import BinaryTemplate, GitHubReleases, Manager
-from venv_recipes._binary import selected_entries
+from venv_recipes import BinaryTemplate, GitHubReleases, LicenseSection, Manager
+from venv_recipes._binary import license_excerpt, selected_entries
 from venv_recipes._download import Inventory, select_host
-from venv_recipes._sdk_tree import Entry, write_tree
-from venv_recipes.sources import digest
+from venv_recipes._sdk_tree import MIB, Entry, write_tree
+from venv_recipes.wheel import digest
 
 TEMPLATE = BinaryTemplate(
     "demo-{version}.zip", "demo-{version}/bin/demo", "demo-{version}/LICENSE"
@@ -75,7 +75,6 @@ class CommandManagerTests(unittest.TestCase):
         windows = BinaryTemplate("demo-{version}.zip", "bin/demo.exe", "LICENSE")
         manager = Manager(SOURCE, {TAG: TEMPLATE, "win_amd64": windows})
         self.assertEqual(Manager.from_settings(json.dumps(manager.settings())), manager)
-        self.assertEqual(manager.schema, 3)
         self.assertEqual(manager.target(TAG, "1.2", "a" * 64).layout, LAYOUT)
         self.assertEqual(
             manager.target("win_amd64", "1.2", "a" * 64).executables,
@@ -127,3 +126,19 @@ class CommandManagerTests(unittest.TestCase):
             patch("platform.machine", return_value="x86"),
         ):
             self.assertEqual(select_host({"windows-i686": "win32"}), "win32")
+
+    def test_license_section_rejects_ambiguous_or_empty_text(self) -> None:
+        section = LicenseSection("License", "Credits")
+        for data in (
+            b"License\nText",
+            b"Credits\nText\nLicense",
+            b"License\nText\nLicense\nCredits",
+            b"License\nText\nCredits\nCredits",
+            b"License\n\nCredits",
+            b"License\n" + b"x" * MIB + b"\nCredits",
+        ):
+            with self.subTest(prefix=data[:24]), self.assertRaises(ValueError):
+                license_excerpt(data, section)
+        for heading in ("", " ", "Credits", "License\nCredits"):
+            with self.subTest(heading=heading), self.assertRaises(ValueError):
+                LicenseSection(heading, "Credits")

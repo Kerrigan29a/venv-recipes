@@ -14,16 +14,16 @@ on:
       version:
         required: true
         type: string
-      targets:
+      recipe:
         required: true
         type: string
       artifact:
         required: true
         type: number
-      publish:
-        type: boolean
-        default: false
-      promote:
+      mode:
+        type: string
+        required: true
+      merged:
         type: boolean
         default: false
 
@@ -31,7 +31,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: catalog-${{ inputs.project }}-${{ inputs.version }}-${{ inputs.publish || inputs.promote }}
+  group: catalog-${{ inputs.project }}-${{ inputs.version }}-${{ inputs.mode != 'preview' }}
   cancel-in-progress: false
 
 jobs:
@@ -42,8 +42,6 @@ jobs:
       expected: ${{ steps.check.outputs.expected }}
       testpypi: ${{ steps.check.outputs.testpypi }}
       pypi: ${{ steps.check.outputs.pypi }}
-      testpypi-id: ${{ steps.testpypi.outputs.artifact-id || inputs.artifact }}
-      pypi-id: ${{ steps.pypi.outputs.artifact-id || inputs.artifact }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,38 +57,17 @@ jobs:
         env:
           PROJECT: ${{ inputs.project }}
           VERSION: ${{ inputs.version }}
-          TARGETS: ${{ inputs.targets }}
+          RECIPE: ${{ inputs.recipe }}
+          MODE: ${{ inputs.mode }}
         run: python3 -m scripts.catalog inspect
-      - name: Require a complete TestPyPI release for manual promotion
-        if: github.event_name == 'workflow_dispatch' && inputs.promote && steps.check.outputs.testpypi != 'none'
-        run: |
-          echo "::error::Manual promotion requires every verified wheel on TestPyPI."
-          exit 1
-      - name: Store only wheels missing from testpypi
-        if: steps.check.outputs.testpypi == 'subset'
-        id: testpypi
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: testpypi-${{ github.run_attempt }}-${{ inputs.project }}
-          path: ${{ runner.temp }}/testpypi/*.whl
-          if-no-files-found: error
-          retention-days: 1
-      - name: Store only wheels missing from pypi
-        if: steps.check.outputs.pypi == 'subset'
-        id: pypi
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: pypi-${{ github.run_attempt }}-${{ inputs.project }}
-          path: ${{ runner.temp }}/pypi/*.whl
-          if-no-files-found: error
-          retention-days: 1
 
   testpypi:
     needs: [inspect]
     if: >-
-      !cancelled() && inputs.publish && github.event_name == 'push' &&
+      !cancelled() && vars.PUBLISH_ON_MERGE == 'true' && inputs.merged &&
+      (inputs.mode == 'stage' || inputs.mode == 'release') && github.event_name == 'push' &&
       github.ref == 'refs/heads/main' && needs.inspect.result == 'success' &&
-      (needs.inspect.outputs.testpypi == 'all' || needs.inspect.outputs.testpypi == 'subset')
+      needs.inspect.outputs.testpypi == 'missing'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions: {}
@@ -108,7 +85,7 @@ jobs:
           fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.inspect.outputs.testpypi-id }}
+          artifact-ids: ${{ inputs.artifact }}
           merge-multiple: true
           digest-mismatch: error
           path: dist
@@ -122,33 +99,36 @@ jobs:
   verify-testpypi:
     needs: [inspect, testpypi]
     if: >-
-      !cancelled() && ((inputs.publish && github.event_name == 'push') ||
-      (inputs.promote && github.event_name == 'workflow_dispatch')) &&
+      !cancelled() && vars.PUBLISH_ON_MERGE == 'true' &&
+      ((inputs.merged && (inputs.mode == 'stage' || inputs.mode == 'release') && github.event_name == 'push') ||
+      (inputs.mode == 'promote' && github.event_name == 'workflow_dispatch')) &&
       github.ref == 'refs/heads/main' && needs.inspect.result == 'success' &&
       (needs.testpypi.result == 'success' ||
-      (needs.testpypi.result == 'skipped' && needs.inspect.outputs.testpypi == 'none'))
+      (needs.testpypi.result == 'skipped' && needs.inspect.outputs.testpypi == 'present'))
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Verify the complete release on test.pypi.org
+      - name: Verify the manager wheel on test.pypi.org
         env:
           PROJECT: ${{ inputs.project }}
           VERSION: ${{ inputs.version }}
-          TARGETS: ${{ inputs.targets }}
           EXPECTED: ${{ needs.inspect.outputs.expected }}
         run: python3 -m scripts.catalog confirm testpypi
 
   pypi:
     needs: [inspect, verify-testpypi]
     if: >-
-      !cancelled() && inputs.promote &&
-      ((inputs.publish && github.event_name == 'push') || github.event_name == 'workflow_dispatch') &&
+      !cancelled() && vars.PUBLISH_ON_MERGE == 'true' &&
+      ((inputs.mode == 'release' && inputs.merged && github.event_name == 'push' &&
+        github.event.head_commit.message != '' && !contains(github.event.head_commit.message, '[testpypi-only]')) ||
+       (inputs.mode == 'promote' && github.event_name == 'workflow_dispatch' &&
+        github.event.inputs.promote == format('{0}=={1}', inputs.project, inputs.version))) &&
       github.ref == 'refs/heads/main' && needs.inspect.result == 'success' &&
       needs.verify-testpypi.result == 'success' &&
-      (needs.inspect.outputs.pypi == 'all' || needs.inspect.outputs.pypi == 'subset')
+      needs.inspect.outputs.pypi == 'missing'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions: {}
@@ -166,7 +146,7 @@ jobs:
           fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.inspect.outputs.pypi-id }}
+          artifact-ids: ${{ inputs.artifact }}
           merge-multiple: true
           digest-mismatch: error
           path: dist
@@ -180,22 +160,20 @@ jobs:
   verify-pypi:
     needs: [inspect, verify-testpypi, pypi]
     if: >-
-      !cancelled() && inputs.promote &&
-      ((inputs.publish && github.event_name == 'push') || github.event_name == 'workflow_dispatch') &&
+      !cancelled() && (inputs.mode == 'release' || inputs.mode == 'promote') &&
       github.ref == 'refs/heads/main' && needs.inspect.result == 'success' &&
       needs.verify-testpypi.result == 'success' &&
       (needs.pypi.result == 'success' ||
-      (needs.pypi.result == 'skipped' && needs.inspect.outputs.pypi == 'none'))
+      (needs.pypi.result == 'skipped' && needs.inspect.outputs.pypi == 'present'))
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Verify the complete release on pypi.org
+      - name: Verify the manager wheel on pypi.org
         env:
           PROJECT: ${{ inputs.project }}
           VERSION: ${{ inputs.version }}
-          TARGETS: ${{ inputs.targets }}
           EXPECTED: ${{ needs.inspect.outputs.expected }}
         run: python3 -m scripts.catalog confirm pypi

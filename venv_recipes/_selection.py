@@ -196,7 +196,7 @@ class Selection:
             for version in cached:
                 print(version, "*" if version == selected else "")
             return
-        latest = self.manager.source.resolve("stable")
+        latest = self.manager.source.latest_version()
         for release in self.manager.source.releases():
             if release.prerelease and not all_releases:
                 continue
@@ -205,7 +205,7 @@ class Selection:
             flags = []
             if release.prerelease:
                 flags.append("prerelease")
-            elif version == latest.version:
+            elif version == latest:
                 flags.append("latest stable")
             if version == selected:
                 flags.append("active")

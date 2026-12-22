@@ -12,7 +12,7 @@ from urllib.response import addinfourl
 from venv_recipes import GitHubReleases, JSONReleases, Manager, SDKTemplate
 from venv_recipes._releases import Release
 from venv_recipes.manager import resolve_sdks
-from venv_recipes.sources import digest
+from venv_recipes.wheel import digest
 
 SHA = "1" * 64
 BASE = "https://example.org/dl/"
@@ -50,7 +50,6 @@ class CatalogProviderTests(unittest.TestCase):
         with patch("venv_recipes._releases._metadata", return_value=rows) as get:
             (target,) = resolve_sdks(manager, [TAG])
             self.assertEqual(target.url, BASE + "demo2.10.1.x86.tar.gz")
-            self.assertEqual(source.release_url(target.version), BASE + "#demo2.10.1")
             self.assertEqual(target.sha256, SHA)
             self.assertEqual(len(list(source.releases())), len(rows))
             for version in ("2.11rc1", "2.11beta2", "3.0"):
@@ -66,7 +65,6 @@ class CatalogProviderTests(unittest.TestCase):
         )
         self.assertEqual(offline.url, BASE + "demo2.11rc1.bsd.tar.gz")
         self.assertEqual(Manager.from_settings(json.dumps(manager.settings())), manager)
-        self.assertEqual(manager.schema, 3)
 
     def test_reject_unsafe_origins_and_filenames(self) -> None:
         for location in (

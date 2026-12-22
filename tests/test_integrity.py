@@ -12,7 +12,7 @@ from unittest.mock import patch
 from venv_recipes import integrity
 from venv_recipes._parallel import default_workers, workers
 from venv_recipes.integrity import audit, snapshot
-from venv_recipes.sources import digest
+from venv_recipes.wheel import digest
 
 
 class IntegrityTests(unittest.TestCase):
