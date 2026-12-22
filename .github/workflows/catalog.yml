@@ -1,0 +1,169 @@
+name: Check and promote one recipe
+
+on:
+  workflow_call:
+    inputs:
+      project:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      targets:
+        required: true
+        type: string
+      artifact:
+        required: true
+        type: number
+      publish:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: catalog-${{ inputs.project }}-${{ inputs.version }}-${{ inputs.publish }}
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      expected: ${{ steps.check.outputs.expected }}
+      testpypi: ${{ steps.check.outputs.testpypi }}
+      pypi: ${{ steps.check.outputs.pypi }}
+      testpypi-id: ${{ steps.testpypi.outputs.artifact-id || inputs.artifact }}
+      pypi-id: ${{ steps.pypi.outputs.artifact-id || inputs.artifact }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ inputs.artifact }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: ${{ runner.temp }}/candidate
+      - name: Check filenames, metadata and existing index digests
+        id: check
+        env:
+          PROJECT: ${{ inputs.project }}
+          VERSION: ${{ inputs.version }}
+          TARGETS: ${{ inputs.targets }}
+        run: python3 -m scripts.catalog inspect
+      - name: Store only wheels missing from testpypi
+        if: steps.check.outputs.testpypi == 'subset'
+        id: testpypi
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: testpypi-${{ github.run_attempt }}-${{ inputs.project }}
+          path: ${{ runner.temp }}/testpypi/*.whl
+          if-no-files-found: error
+          retention-days: 1
+      - name: Store only wheels missing from pypi
+        if: steps.check.outputs.pypi == 'subset'
+        id: pypi
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pypi-${{ github.run_attempt }}-${{ inputs.project }}
+          path: ${{ runner.temp }}/pypi/*.whl
+          if-no-files-found: error
+          retention-days: 1
+
+  testpypi:
+    needs: [inspect]
+    if: >-
+      !cancelled() && inputs.publish && github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' && needs.inspect.result == 'success' &&
+      (needs.inspect.outputs.testpypi == 'all' || needs.inspect.outputs.testpypi == 'subset')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {}
+    environment:
+      name: catalog-testpypi
+      url: https://test.pypi.org/project/${{ inputs.project }}/${{ inputs.version }}/
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.inspect.outputs.testpypi-id }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          user: __token__
+          password: ${{ secrets.TESTPYPI_API_TOKEN }}
+          attestations: false
+
+  verify-testpypi:
+    needs: [inspect, testpypi]
+    if: >-
+      !cancelled() && inputs.publish && github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' && needs.inspect.result == 'success' &&
+      (needs.testpypi.result == 'success' ||
+      (needs.testpypi.result == 'skipped' && needs.inspect.outputs.testpypi == 'none'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the complete release on test.pypi.org
+        env:
+          PROJECT: ${{ inputs.project }}
+          VERSION: ${{ inputs.version }}
+          TARGETS: ${{ inputs.targets }}
+          EXPECTED: ${{ needs.inspect.outputs.expected }}
+        run: python3 -m scripts.catalog confirm testpypi
+
+  pypi:
+    needs: [inspect, verify-testpypi]
+    if: >-
+      !cancelled() && inputs.publish && github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' && needs.inspect.result == 'success' &&
+      needs.verify-testpypi.result == 'success' &&
+      (needs.inspect.outputs.pypi == 'all' || needs.inspect.outputs.pypi == 'subset')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {}
+    environment:
+      name: catalog-pypi
+      url: https://pypi.org/project/${{ inputs.project }}/${{ inputs.version }}/
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.inspect.outputs.pypi-id }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          repository-url: https://upload.pypi.org/legacy/
+          user: __token__
+          password: ${{ secrets.PYPI_API_TOKEN }}
+          attestations: false
+
+  verify-pypi:
+    needs: [inspect, verify-testpypi, pypi]
+    if: >-
+      !cancelled() && inputs.publish && github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' && needs.inspect.result == 'success' &&
+      needs.verify-testpypi.result == 'success' &&
+      (needs.pypi.result == 'success' ||
+      (needs.pypi.result == 'skipped' && needs.inspect.outputs.pypi == 'none'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the complete release on pypi.org
+        env:
+          PROJECT: ${{ inputs.project }}
+          VERSION: ${{ inputs.version }}
+          TARGETS: ${{ inputs.targets }}
+          EXPECTED: ${{ needs.inspect.outputs.expected }}
+        run: python3 -m scripts.catalog confirm pypi

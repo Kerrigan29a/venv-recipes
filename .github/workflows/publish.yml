@@ -2,6 +2,7 @@ name: Check and publish changed recipes
 
 on:
   pull_request:
+  workflow_dispatch:  # Read-only rehearsal of the catalog on main.
   push:
     branches: [main]
     tags: ['*-v[0-9]*']
@@ -42,7 +43,11 @@ jobs:
         run: .venv/bin/python -I -B examples/observe_files.py
 
   plan:
-    if: github.event_name == 'push' && !github.event.deleted
+    if: >-
+      !github.event.deleted && (
+        (github.event_name == 'push' && (github.ref == 'refs/heads/main' || vars.PUBLISH_ON_MERGE == '')) ||
+        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+      )
     needs: checks
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -55,7 +60,7 @@ jobs:
           fetch-depth: 0
       - id: plan
         env:
-          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_BEFORE: ${{ github.event_name == 'workflow_dispatch' && '0000000000000000000000000000000000000000' || github.event.before }}
         run: python3 -m scripts.release
 
   prepare:
@@ -82,7 +87,7 @@ jobs:
         env:
           PROJECT: ${{ matrix.project }}
           RECIPE: ${{ matrix.recipe }}
-          TESTPYPI_PROJECTS: ${{ vars.TESTPYPI_PROJECTS }}
+          TESTPYPI_PROJECTS: ${{ vars.PUBLISH_ON_MERGE == '' && github.event_name == 'push' && vars.TESTPYPI_PROJECTS || '' }}
         run: uv run --no-project --python 3.14 python -m scripts.release
       - name: Store verified wheels for this recipe
         if: steps.prepare.outputs.kind != 'unchanged'
@@ -102,29 +107,71 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+      pull-requests: read
     outputs:
       projects: ${{ steps.select.outputs.projects }}
+      merged: ${{ steps.merge.outputs.merged }}
     steps:
+      - name: Confirm that this push completed a pull request into main
+        id: merge
+        if: >-
+          vars.PUBLISH_ON_MERGE == 'true' && github.event_name == 'push' &&
+          github.ref == 'refs/heads/main' && !github.event.created &&
+          !github.event.deleted && !github.event.forced
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          merged=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls?per_page=100" |
+            jq -cs --arg repo "$GITHUB_REPOSITORY" --arg sha "$GITHUB_SHA" '
+              any(.[][]; .merged_at != null and .base.repo.full_name == $repo
+                and .base.ref == "main" and .merge_commit_sha == $sha)')
+          echo "merged=$merged" >> "$GITHUB_OUTPUT"
       - name: Select successful upload candidates from this attempt
         id: select
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           PLAN: ${{ needs.plan.outputs.projects }}
+          KIND: ${{ (vars.PUBLISH_ON_MERGE != '' || github.event_name == 'workflow_dispatch') && 'preview' || 'publish' }}
         run: |
           set -euo pipefail
           projects=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" |
-            jq -cs --argjson plan "$PLAN" --arg prefix "publish-$GITHUB_RUN_ATTEMPT-" '
+            jq -cs --argjson plan "$PLAN" --arg prefix "$KIND-$GITHUB_RUN_ATTEMPT-" '
               [.[].artifacts[] | select(.expired == false)] as $files |
               [$plan[] as $p | $files[] | select(.name == ($prefix + $p.project)) |
-               {project: $p.project, artifact: .id}]')
+               $p + {artifact: .id}]')
+          if [[ "$KIND" == preview ]] && ! jq -en --argjson plan "$PLAN" --argjson ready "$projects" \
+            '($plan | map(.project) | sort) == ($ready | map(.project) | sort)' >/dev/null; then
+            echo "::error::Missing verified artifacts. Re-run all jobs."
+            exit 1
+          fi
           echo "projects=$projects" >> "$GITHUB_OUTPUT"
+
+  catalog:
+    needs: [prepare, uploads]
+    if: >-
+      needs.prepare.result == 'success' && needs.uploads.result == 'success' &&
+      github.ref == 'refs/heads/main' && needs.uploads.outputs.projects != '[]' &&
+      (vars.PUBLISH_ON_MERGE != '' || github.event_name == 'workflow_dispatch')
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.uploads.outputs.projects) }}
+    uses: ./.github/workflows/catalog.yml
+    with:
+      project: ${{ matrix.project }}
+      version: ${{ matrix.version }}
+      targets: ${{ matrix.targets }}
+      artifact: ${{ matrix.artifact }}
+      publish: ${{ github.event_name == 'push' && vars.PUBLISH_ON_MERGE == 'true' && needs.uploads.outputs.merged == 'true' }}
 
   publish:
     needs: uploads
     if: >-
       !cancelled() && needs.uploads.result == 'success' &&
-      github.event_name == 'push' && !github.event.deleted &&
+      vars.PUBLISH_ON_MERGE == '' && github.event_name == 'push' && !github.event.deleted &&
       (github.ref == 'refs/heads/main' || github.ref_type == 'tag') &&
       needs.uploads.outputs.projects != '[]'
     strategy:

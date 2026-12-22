@@ -2,7 +2,7 @@
 
 Each project gets its own directory under [recipes](../recipes/). Put the definition in `recipe.py`, the package documentation in `README.md` and any project-specific tests in `test_*.py`. An optional `plugin.py` supplies Python hooks for the installed tools. The engine has no project registry.
 
-Use a short directory name beginning with a lower-case letter, followed by lower-case letters, digits, underscores or hyphens. The directory identifies the recipe in Git and release tags. The `Package.name` field identifies its distribution on the index.
+Use a short directory name beginning with a lower-case letter, followed by lower-case letters, digits, underscores or hyphens. The directory identifies the recipe in Git. The `Package.name` field identifies its distribution on the index.
 
 ## Command wheels
 
@@ -103,12 +103,12 @@ python -m wheel_recipes verify "$WHEEL" --archive "$ARCHIVE" \
 
 For a recipe without a runtime, omit both the hash command and `--runtime-sha256`. Use `--platform TAG` for one target. Add `--from-dir DIR` to read original files under their upstream names. Output files are created exclusively. A failed build can leave earlier targets behind. For tar.zst archives use the generator's zstd extra on Python 3.11–3.13 or the standard library decoder where available on Python 3.14 and newer.
 
-See [verification](security.md) for trust inputs, [publishing](publishing.md) for release tags and [the recipe catalog](../recipes/README.md) for working examples.
+See [verification](security.md) for trust inputs, [publishing](publishing.md) for automatic releases after a merge and [the recipe catalog](../recipes/README.md) for working examples.
 
 ## Release checklist
 
 - Check redistribution permissions, notices, name collisions, [PyPI terms](https://policies.python.org/pypi.org/Terms-of-Use/) and [storage quotas](https://docs.pypi.org/project-management/storage-limits/). Prefer publication by the original producer.
 - Test each advertised [platform tag](https://packaging.python.org/en/latest/specifications/platform-compatibility-tags/) on the minimum supported OS. The generator cannot certify compatibility.
-- Separate build and verification from publication credentials. Publish only reviewed outputs using [Trusted Publishing and attestations](https://docs.pypi.org/attestations/producing-attestations/). [Publisher provenance](https://docs.pypi.org/using-pypi/package-security/provenance/) and the producer's archive evidence answer different questions.
+- Separate build and verification from publication credentials. Review each recipe before merging. The automatic path uses dedicated accounts. The optional [Trusted Publishing path](publishing.md#optional-per-project-trusted-publishing) adds [publisher attestations](https://docs.pypi.org/attestations/producing-attestations/). Check the producer's archive evidence separately.
 - Document the upstream URL, signer, recipe revision, archive, executable and final wheel digests outside the wheel. Provide update history and a security contact.
 - Place a notice next to the install command on each package page. Identify the unofficial redistribution, explain that upstream verification is optional and link to the verification instructions for that release.

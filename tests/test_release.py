@@ -135,7 +135,14 @@ class ReleaseTests(unittest.TestCase):
     def test_plan_rejects_duplicate_projects(self) -> None:
         self.assertEqual(
             release.plan(release.ZERO, MAIN),
-            [{"recipe": "demo", "project": "local-demo"}],
+            [
+                {
+                    "recipe": "demo",
+                    "project": "local-demo",
+                    "version": "1.2.3.post1",
+                    "targets": "macosx_13_0_x86_64",
+                }
+            ],
         )
         Path("recipes/duplicate").mkdir()
         Path("recipes/duplicate/recipe.py").write_text(DEMO.read_text())
@@ -197,10 +204,11 @@ class ReleaseTests(unittest.TestCase):
                     release.pending(self.package, files, True)
 
     def test_index_errors(self) -> None:
+        url = "https://test.pypi.org/pypi/local-demo/1.2.3.post1/json"
         with patch("urllib.request.urlopen") as http:
             for code in (404, 503):
                 http.side_effect = urllib.error.HTTPError(
-                    "https://example.org", code, "", Message(), None
+                    url, code, "", Message(), None
                 )
                 if code == 404:
                     self.assertEqual(release.published(release.TEST, self.package), {})
@@ -209,8 +217,13 @@ class ReleaseTests(unittest.TestCase):
                         release.published(release.TEST, self.package)
             http.side_effect = None
             raw = json.dumps({"urls": [{"filename": "y.whl", "yanked": True}]}).encode()
-            http.return_value = io.BytesIO(raw)
+            http.return_value = addinfourl(io.BytesIO(raw), Message(), url)
             with self.assertRaisesRegex(ValueError, "Yanked"):
+                release.published(release.TEST, self.package)
+            http.return_value = addinfourl(
+                io.BytesIO(raw), Message(), "https://other.example/"
+            )
+            with self.assertRaisesRegex(ValueError, "redirect"):
                 release.published(release.TEST, self.package)
 
 

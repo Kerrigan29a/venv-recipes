@@ -10,9 +10,13 @@ Each directory contains a trusted Python recipe, its package README and any loca
 | [Lean 4](lean/README.md) | `local-lean` | Lean SDK, Lake and [project cleanup](lean/plugin.py) | macOS, Linux (local builds only) |
 | [rclone](rclone/README.md) | `local-rclone` | `rclone` and an OpenPGP-signed checksum list | macOS, Linux, Windows |
 
-## Release environments
+## Automatic releases
 
-Follow the [publishing guide](../docs/publishing.md) to configure publishers separately on both indexes. The counts below exclude local targets. Environment names alone do not indicate that a distribution is published.
+All eligible recipes share two [release environments](../docs/publishing.md#one-time-setup-for-automatic-publication), `catalog-testpypi` and `catalog-pypi`. Merge a recipe change into `main` to publish its distribution. The first upload on each index creates that project. Local targets are excluded.
+
+## Optional Trusted Publishing environments
+
+The following bindings and tags apply only to [per-project Trusted Publishing](../docs/publishing.md#optional-per-project-trusted-publishing). The counts exclude local targets. An environment alone does not indicate that a distribution is published.
 
 | Project | TestPyPI environment on branch `main` | PyPI environment | Allowed tag | Wheels |
 |---|---|---|---|---|

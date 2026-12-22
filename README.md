@@ -2,7 +2,7 @@
 
 Turn a pinned upstream release into a wheel that installs a native command or a complete SDK. You can verify the wheel against the original archive before installing it. A generated command runs without Wheel Recipes.
 
-Build locally from a reviewed recipe. The [release workflow](docs/publishing.md) stages changed recipes on TestPyPI once configured and promotes individual versions by tag. Check the publisher before trusting any package name.
+Build locally from a reviewed recipe. When a pull request merges into `main`, the [release workflow](docs/publishing.md) stages changed recipes on TestPyPI and checks every wheel digest before promoting the same files to PyPI. Check the publisher before trusting any package name.
 
 > **Optional verification.** The generated wheels are unofficial redistributions. A normal `pip` or `uv` install skips the comparison with the official archive. To check the entire wheel against that archive, [run `wheel-recipes verify` before installing](docs/security.md).
 

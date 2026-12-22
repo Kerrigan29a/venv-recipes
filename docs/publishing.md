@@ -1,45 +1,61 @@
-# Publish a changed recipe
+# Publish changed recipes
 
-[GitHub Actions](../.github/workflows/publish.yml) checks the source on pull requests, pushes to `main` and recipe release tags. Only recipe wheels are eligible. The generator, examples and local `dist/` directory stay out of uploads.
+In this repository, merge a reviewed pull request into `main` to release the affected distributions. [GitHub Actions](../.github/workflows/publish.yml) builds each eligible recipe and [promotes the same wheels](../.github/workflows/catalog.yml) through TestPyPI and PyPI. The first successful file upload creates the project on that index, subject to its name, quota and account policies. There is no per-recipe publisher setup in this mode.
 
-| Event | Result |
+## Release a recipe
+
+1. Edit `recipes/<directory>/recipe.py`, its optional `plugin.py` or its `README.md`. These three files determine which distributions a push selects. A new recipe needs a unique distribution name. Check [naming rules](https://docs.pypi.org/project-management/choosing-a-name/), redistribution rights, platform support, license files and upstream pins before merging.
+2. Update the version and hashes for a new upstream release. To change the bytes of an existing version, increment `revision`. For example, `revision=1` makes `1.2.3.post1`. The README is part of the wheel. Refresh the [runtime digest](security.md#approve-the-launcher) after launcher, runtime policy or plugin changes. A shared generator change needs explicit revision bumps for the affected recipes.
+3. Review the pull request and merge it. Follow the [workflow run](https://github.com/Kerrigan29a/wheel-recipes/actions/workflows/publish.yml). Check the package page on each index after its first successful upload. A GitHub artifact alone does not register a project.
+
+| Event with `PUBLISH_ON_MERGE=true` | Result |
 |---|---|
-| Pull request | Run tests and static checks without publishing permissions. |
-| Push to `main` | Compare the previous and current trees for the entire push. Build projects whose `recipe.py`, `plugin.py` or `README.md` changed in their recipe directory. Upload enabled projects to TestPyPI. |
-| New tag such as `demo-v1.2.3.post1` | Verify the corresponding recipe at a commit on `main`. Publish it to PyPI only if every filename and SHA-256 matches TestPyPI. |
-| Documentation, generator or test changes alone | Run checks. No distributions are selected. |
+| Open or update a pull request | Run tests and static checks without publishing credentials. |
+| Merge into `main` | Check the push, build changed distributions and promote each verified set automatically. |
+| Direct push to `main`, force push or branch creation | Build and inspect eligible changes without uploading to either index. |
+| Run workflow manually on `main` | Rehearse the full eligible catalog through inspection. Neither upload job runs. |
+| Push a tag, edit only shared documentation or tests, or remove a recipe | No package upload. Existing releases stay in place. |
 
-On the first push all recipes count as additions. Renames select the new path. Deletions leave published releases intact. Recipe directory names use lower-case letters, digits, hyphens and underscores, beginning with a letter. Each recipe owns one distribution name. A changed recipe is trusted Python code. Review code, licenses, release pins, minimum platform versions and naming rights before enabling a package.
+The planner compares both endpoints of the push. Renames select the new path. GitHub must report a [merged pull request associated with the push tip](https://docs.github.com/en/rest/commits/commits#list-pull-requests-associated-with-a-commit) for this repository and base branch `main`, with exactly that merge SHA. An unmatched push stays a preview. A failed API call stops the run. The generator and local `dist/` directory are outside the release process.
 
-## Configure each project once
+## One-time setup for automatic publication
 
-Use [Trusted Publishing](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/) on each index. Sign in to [TestPyPI](https://test.pypi.org/manage/account/publishing/) and [PyPI](https://pypi.org/manage/account/publishing/) separately. For a new name add a pending GitHub publisher. For an existing project you control use its [publishing settings](https://docs.pypi.org/trusted-publishers/adding-a-publisher/). Pending publishers do not reserve names.
+Use separate [TestPyPI](https://test.pypi.org/manage/account/token/) and [PyPI](https://pypi.org/manage/account/token/) accounts dedicated to the catalog. Verify each email address, enable two-factor authentication and create one [API token](https://docs.pypi.org/publishing/publishing-to-pypi/#using-an-api-token) with scope **Entire account** per index. A project-scoped token cannot create a new project. Each token can publish to every current and future project that its account can manage. Keep unrelated projects out of these accounts.
 
-Enter owner `Kerrigan29a`, repository `wheel-recipes`, workflow filename `publish.yml` and the exact environment for that index. The environment is part of the trust binding. Each upload job has a separate identity. No password or permanent PyPI token belongs in GitHub.
+Create the following [GitHub environments](https://github.com/Kerrigan29a/wheel-recipes/settings/environments). Allow only the **branch** `main`, with no tag patterns or required reviewers for unattended releases. Store the complete token, including its prefix, as an **environment secret** in the matching environment. Keep tokens out of repository secrets, variables, build jobs and source files.
 
-Until the first successful upload, look for the pending publisher in the account's **Publishing** section. The **Projects** page can remain empty even with all the permissions configured. GitHub preview artifacts alone never create an index project.
+| Environment | Environment secret | Upload endpoint |
+|---|---|---|
+| `catalog-testpypi` | `TESTPYPI_API_TOKEN` | `https://test.pypi.org/legacy/` |
+| `catalog-pypi` | `PYPI_API_TOKEN` | `https://upload.pypi.org/legacy/` |
 
-Use `testpypi-<distribution>` for TestPyPI on the `main` branch and `pypi-<distribution>` for PyPI on tags matching `<directory>-v*`. See the [recipe catalog](../recipes/README.md) for the current names and environment bindings.
+Set the repository [Actions variable](https://github.com/Kerrigan29a/wheel-recipes/settings/variables/actions) `PUBLISH_ON_MERGE` to `true`. Setting it to `false` pauses publication while keeping previews. Removing it selects the separate Trusted Publishing mode below. Changes to this setting do not retroactively release existing recipes.
 
-In [GitHub environments](https://github.com/Kerrigan29a/wheel-recipes/settings/environments), select only the corresponding branch or tag for each environment. Use [rulesets and environment protections](https://docs.pypi.org/trusted-publishers/security-model/) to restrict tag creation and changes to `main` and release workflows. Consider an independent reviewer for production.
+Protect `main` and review workflow changes particularly carefully. A branch restriction allows another workflow on that branch to reference the same environment. Anyone able to change trusted workflows can potentially use the tokens. Review recipes as executable code. Revoke a suspected token at the affected index, replace the matching GitHub secret and review all releases made with that account.
 
-In [Actions variables](https://github.com/Kerrigan29a/wheel-recipes/settings/variables/actions) set the repository variable `TESTPYPI_PROJECTS` to a comma-separated list of configured distribution names. An absent variable gives a build-only preview on `main`. Re-run **all jobs** for the original push after enabling a project to stage its first version. Production requires its own publisher, matching TestPyPI files and a new release tag.
+## Verification and recovery
 
-## Release one project
+- [Build](../scripts/release.py) checks upstream pins and reconstructs each eligible wheel. Preparation runs without either index credential. All selected builds must finish successfully and provide artifacts from the current attempt before the catalog proceeds.
+- [Inspect](../scripts/catalog.py) reads each artifact by ID on a fresh runner. It checks filenames, project and version metadata, upload sizes and SHA-256 digests, then compares both [index release records](https://docs.pypi.org/api/json/). Each distribution proceeds independently after preparation.
+- The TestPyPI job downloads the selected artifact and uses the pinned [PyPA publisher](https://github.com/pypa/gh-action-pypi-publish) with its environment secret. Upload jobs have no checkout, no repository permissions and no OIDC permission. They never run recipe code.
+- A separate job waits for TestPyPI to report the complete, exact set of filenames and digests before the PyPI job can run. The last job checks the same set on PyPI. These checks use public index metadata. A consumer can also [verify a wheel against the upstream archive](security.md).
+- For a transient failure or partial upload, **re-run all jobs on the original merge run**. Each index receives only missing files. Matching releases skip the upload and still undergo the final check. An unexpected file, a yanked file or a different digest stops that distribution. Investigate the discrepancy before making a new revision. A failed readback cannot undo a public upload.
 
-Update the recipe's upstream version and pins. Review any plugin changes and refresh the [runtime digest](security.md#approve-the-launcher) in the recipe README after changing runtime settings or plugin bytes. For packaging changes to an existing version increase `revision` to make a distinct `.postN` release. If shared launcher code or package documentation changes the wheel bytes, bump the revision of each affected recipe explicitly. Wait for the push's TestPyPI job, inspect the files, and test the package in a clean environment.
+Token uploads do not produce the [PyPI attestations](https://docs.pypi.org/attestations/producing-attestations/) available with Trusted Publishing. Choose the alternative below when per-project publisher identity is the priority.
 
-Tag the commit that actually changed the recipe relative to its first parent. A tagged merge commit must include that recipe change. Use the recipe directory name, `-v`, and the exact wheel version including any packaging revision. This example assumes the current commit changed `recipes/demo/` for version `1.2.3` with `revision=1`.
+## Optional per-project Trusted Publishing
+
+This mode uses OIDC and release tags. To switch, pause automatic publication with `PUBLISH_ON_MERGE=false`, remove the two account secrets and revoke their tokens. Set up [pending publishers](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/) for new names or [publishers for existing projects](https://docs.pypi.org/trusted-publishers/adding-a-publisher/) on each index. Enter owner `Kerrigan29a`, repository `wheel-recipes`, workflow `publish.yml` and the matching environment in the [recipe catalog](../recipes/README.md#optional-trusted-publishing-environments). Restrict the test environment to branch `main` and production to the recipe's tag pattern. Protect release tags.
+
+Set the repository variable `TESTPYPI_PROJECTS` to a comma-separated list of configured distribution names. Remove `PUBLISH_ON_MERGE` to enable this mode. Pushes to `main` stage listed projects on TestPyPI. Unlisted projects receive build previews. Tag the exact commit on `main` that changed the recipe relative to its first parent, using the directory name and full wheel version. For example, for `recipes/demo/` version `1.2.3.post1` run the following commands.
 
 ```bash
 git tag -a demo-v1.2.3.post1 -m "Release local-demo 1.2.3.post1"
 git push origin refs/tags/demo-v1.2.3.post1
 ```
 
-The [preparation script](../scripts/release.py) verifies downloads against the recipe pins, reconstructs all eligible wheels and checks [index release digests](https://docs.pypi.org/api/json/). It runs without a publishing identity. A failed build blocks that recipe. Other projects run on separate workers and can proceed. Existing files must match exactly. A retry sends only missing files. Unexpected files, digest conflicts and yanked files stop promotion. Re-run all jobs for a partial upload. Do not move a tag or reuse a filename for new bytes.
-
-Only the upload job can request an OIDC token. It retrieves one verified project artifact by ID and passes its wheels to the [PyPA publisher](https://github.com/pypa/gh-action-pypi-publish) with attestations. Jobs use separate runners. An [attestation](https://docs.pypi.org/attestations/security-model/) identifies a publisher. Users can also [verify upstream bytes](security.md). A compromised authorized workflow or a malicious upstream release remains a risk.
+Production requires matching TestPyPI filenames and hashes. Only the OIDC upload job can request an identity token. It publishes with attestations.
 
 ## Local targets
 
-The current Linux SDK tags `linux_x86_64` and `linux_aarch64` are outside [Warehouse's supported platform tags](https://github.com/pypi/warehouse/blob/main/warehouse/utils/wheel.py). Retain them for local builds until compatible Linux baselines are established. Set `local_only=True` on a recipe when redistribution or the [personal project default](https://docs.pypi.org/project-management/storage-limits/) of 100 MB per file prevents upload. Preparation reports skipped targets. A tag without an eligible target fails. Review the size policy and update the selector before enabling a larger project.
+Generic Linux SDK tags such as `linux_x86_64` and `linux_aarch64` fall outside [Warehouse's supported platform tags](https://github.com/pypi/warehouse/blob/main/warehouse/utils/wheel.py). Retain them for local builds until compatible Linux baselines are established. Set `local_only=True` when redistribution or the [default file size limit](https://docs.pypi.org/project-management/storage-limits/) prevents upload. The planner reports skipped targets. A release tag without any eligible target fails.

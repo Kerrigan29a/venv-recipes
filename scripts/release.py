@@ -163,23 +163,41 @@ def build_verified(
     return files
 
 
-def published(host: str, package: Package) -> dict[str, str]:
-    url = f"https://{host}/pypi/{package.name}/{package.wheel_version}/json"
+def index_files(host: str, project: str, version: str) -> dict[str, str]:
+    if host not in (TEST, PRODUCTION):
+        raise ValueError("Unexpected package index")
+    url = f"https://{host}/pypi/{project}/{version}/json"
     try:
         with urllib.request.urlopen(url, timeout=30) as response:
+            if response.url != url:
+                raise ValueError(f"Unexpected redirect from {host}")
             release = json.loads(bounded(response, 4 * MIB))
     except urllib.error.HTTPError as error:
         error.close()
-        if error.code == 404:
+        if error.code == 404 and error.url == url:
             return {}
         raise
     files = {}
     for item in release["urls"]:
         name = item["filename"]
         if item["yanked"] or name in files:
-            raise ValueError(f"Yanked or duplicate file on {host} for {package.name}")
+            raise ValueError(f"Yanked or duplicate file on {host} for {project}")
         files[name] = item["digests"]["sha256"]
     return files
+
+
+def published(host: str, package: Package) -> dict[str, str]:
+    return index_files(host, package.name, package.wheel_version)
+
+
+def missing_files(
+    project: str, files: dict[str, str], existing: dict[str, str]
+) -> set[str]:
+    if not existing.items() <= files.items():
+        raise ValueError(
+            f"Conflicting release for {project}. Bump version or revision."
+        )
+    return files.keys() - existing.keys()
 
 
 def pending(package: Package, files: dict[str, str], production: bool) -> set[str]:
@@ -188,11 +206,7 @@ def pending(package: Package, files: dict[str, str], production: bool) -> set[st
     if production and tested != files:
         raise ValueError("The complete set of wheel hashes must match TestPyPI")
     existing = published(PRODUCTION, package) if production else tested
-    if not existing.items() <= files.items():
-        raise ValueError(
-            f"Conflicting release for {package.name}. Bump version or revision."
-        )
-    return files.keys() - existing.keys()
+    return missing_files(package.name, files, existing)
 
 
 def plan(before: str, ref: str) -> list[dict[str, str]]:
@@ -203,8 +217,15 @@ def plan(before: str, ref: str) -> list[dict[str, str]]:
         if package.name in seen:
             raise ValueError(f"Multiple recipes for {package.name}")
         seen.add(package.name)
-        if platforms(package):
-            projects.append({"recipe": path.parent.name, "project": package.name})
+        if tags := platforms(package):
+            projects.append(
+                {
+                    "recipe": path.parent.name,
+                    "project": package.name,
+                    "version": package.wheel_version,
+                    "targets": ",".join(tags),
+                }
+            )
         elif ref != MAIN:
             raise ValueError(f"No publishable targets for {package.name}")
     return projects
@@ -216,9 +237,7 @@ def prepare(package: Package, ref: str, enabled: set[str], output: Path) -> str:
         download(package, tags, Path(temp))
         files = build_verified(package, tags, Path(temp), output)
     if ref == MAIN and package.name not in enabled:
-        print(
-            f"::notice::{package.name} verified. Enable it in TESTPYPI_PROJECTS to upload."
-        )
+        print(f"::notice::{package.name} verified. Staging the complete wheel set.")
         return "preview"
     missing = pending(package, files, ref != MAIN)
     for name in files.keys() - missing:
