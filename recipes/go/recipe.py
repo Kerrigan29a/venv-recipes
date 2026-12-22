@@ -15,7 +15,7 @@ def go(platform: str, sha256: str) -> SDK:
 recipe = Package(
     name="local-go",
     version=version,
-    revision=1,
+    revision=2,
     runtime="go",
     license="BSD-3-Clause",
     targets={

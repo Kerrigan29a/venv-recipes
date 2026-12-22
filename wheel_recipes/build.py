@@ -90,6 +90,8 @@ def render(
     }
     if package.runtime:
         manifest.update(schema=3, runtime=package.runtime)
+    if package.readme is not None:
+        manifest["readme"] = package.readme
     metadata = (
         f"Metadata-Version: 2.4\nName: {package.name}\nVersion: {package.wheel_version}\n"
         f"Summary: Unofficial binary distribution of {asset.command}\n"
@@ -98,7 +100,7 @@ def render(
     )
     metadata += (
         description(package)
-        if package.runtime
+        if package.runtime or package.readme
         else (
             "Description-Content-Type: text/markdown\n\n"
             "Unofficial redistribution. Verify the archive and its contents independently.\n\n"

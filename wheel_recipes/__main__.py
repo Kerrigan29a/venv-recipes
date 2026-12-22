@@ -1,12 +1,12 @@
 import argparse
-import runpy
 import subprocess
 import tarfile
 import zipfile
 from pathlib import Path
 
-from . import SDK_COMMANDS, Package
+from . import SDK_COMMANDS
 from .build import build
+from .loader import load
 from .verify import verify
 
 
@@ -34,6 +34,11 @@ def main() -> None:
     audit.add_argument(
         "--archive", required=True, type=Path, help="Original upstream archive"
     )
+    audit.add_argument(
+        "--readme",
+        type=Path,
+        help="Compare the package description with a trusted README.md",
+    )
     kind = audit.add_mutually_exclusive_group(required=True)
     kind.add_argument("--binary", help="Expected executable path inside the archive")
     kind.add_argument(
@@ -58,9 +63,7 @@ def main() -> None:
     args = parser.parse_args()
     try:
         if args.action == "build":
-            package = runpy.run_path(str(args.recipe)).get("recipe")
-            if not isinstance(package, Package):
-                raise ValueError("Expected a Package named 'recipe'")
+            package = load(args.recipe)
             platforms = list(package.targets) if args.all else [args.platform]
             for path, digest in build(package, platforms, args.from_dir, args.out_dir):
                 print(f"{digest}  {path}")
@@ -70,6 +73,7 @@ def main() -> None:
                 args.archive,
                 args.binary,
                 sdk=args.sdk,
+                readme=args.readme.read_text(encoding="utf-8") if args.readme else None,
                 sha256=args.sha256,
                 checksums=args.checksums,
                 identity=args.identity,

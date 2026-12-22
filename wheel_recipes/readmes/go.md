@@ -1,5 +1,0 @@
-Install in a virtual environment and run `go env GOROOT GOPATH GOMODCACHE GOCACHE GOENV GOTMPDIR GOTELEMETRYDIR`. The packaged Go SDK and gofmt use `GOTOOLCHAIN=local`. Under `var/wheel-recipes/local-go/`, installed programs use `data/go/bin` by default, downloads use `cache/mod`, builds use `cache/build`, temporary files use `tmp` and saved settings use `config/env`. Local telemetry uses `state/telemetry` via Go's internal `TEST_TELEMETRY_DIR` setting.
-
-[Ordinary Go defaults](https://pkg.go.dev/cmd/go#hdr-Environment_variables) include `~/go`, the OS cache directory under `go-build`, and the user configuration directory under `go` for settings and [telemetry](https://go.dev/doc/telemetry). Set `WHEEL_RECIPES_USE_SYSTEM=1` for ordinary storage. The packaged toolchain stays selected.
-
-Project files such as `go.mod`, `go.sum`, `go.work.sum`, vendored packages, explicit outputs, test data and files written by programs you run can remain outside the environment. The cleaner keeps those files. Back up any installed tools you want to keep before removing all state.

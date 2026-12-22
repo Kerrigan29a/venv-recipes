@@ -17,8 +17,9 @@ def lean(platform: str, sha256: str) -> SDK:
 recipe = Package(
     name="local-lean",
     version=version,
-    revision=1,
+    revision=2,
     runtime="lean",
+    local_only=True,  # The full SDK exceeds the index file size limit.
     license="Apache-2.0",
     targets={
         "macosx_13_0_x86_64": lean(

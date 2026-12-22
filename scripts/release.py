@@ -3,7 +3,6 @@
 import json
 import os
 import re
-import runpy
 import subprocess
 import tempfile
 import urllib.error
@@ -12,6 +11,7 @@ from pathlib import Path
 
 from wheel_recipes import SDK, Package, filename
 from wheel_recipes.build import build
+from wheel_recipes.loader import load
 from wheel_recipes.sdk import MAX_INPUT, copy_hash, wheel_parts
 from wheel_recipes.sources import MAX_ARCHIVE, MAX_EVIDENCE, MIB, bounded, fetch
 from wheel_recipes.verify import verify
@@ -47,7 +47,7 @@ def changed_recipes(before: str, ref: str) -> list[Path]:
         names = git(
             "diff",
             "--no-renames",
-            "--diff-filter=AM",
+            "--diff-filter=AMDT",
             "--name-only",
             "-z",
             before,
@@ -55,13 +55,16 @@ def changed_recipes(before: str, ref: str) -> list[Path]:
             "--",
             "recipes",
         )
-    paths = [
-        Path(name)
-        for name in names.split("\0")
-        if re.fullmatch(rf"recipes/{RECIPE}\.py", name)
-    ]
+    paths = sorted(
+        {
+            Path(name).parent / "recipe.py"
+            for name in names.split("\0")
+            if re.fullmatch(rf"recipes/{RECIPE}/(recipe\.py|README\.md)", name)
+            and (Path(name).parent / "recipe.py").is_file()
+        }
+    )
     if tag:
-        selected = Path("recipes") / f"{tag[1]}.py"
+        selected = Path("recipes") / tag[1] / "recipe.py"
         if selected not in paths:
             raise ValueError("Tag a commit that changed the selected recipe")
         return [selected]
@@ -69,12 +72,10 @@ def changed_recipes(before: str, ref: str) -> list[Path]:
 
 
 def load_recipe(path: Path, ref: str) -> Package:
-    if path.is_symlink() or not path.is_file():
-        raise ValueError(f"Expected a regular recipe file at {path}")
-    package = runpy.run_path(str(path)).get("recipe")
-    if not isinstance(package, Package) or package.name == "wheel-recipes":
-        raise ValueError(f"Expected a recipe distribution in {path}")
-    expected = f"refs/tags/{path.stem}-v{package.wheel_version}"
+    package = load(path)
+    if package.name == "wheel-recipes":
+        raise ValueError("The generator is outside the recipe release workflow")
+    expected = f"refs/tags/{path.parent.name}-v{package.wheel_version}"
     if ref not in (MAIN, expected):
         raise ValueError(f"Expected tag {expected}")
     return package
@@ -82,11 +83,12 @@ def load_recipe(path: Path, ref: str) -> Package:
 
 def platforms(package: Package) -> list[str]:
     tags = []
-    for tag, target in package.targets.items():
+    if package.local_only:
+        print(f"::notice::{package.name} is marked for local builds only")
+        return []
+    for tag in package.targets:
         if tag.startswith("linux_"):
             print(f"::notice::{package.name} {tag} is a local Linux target")
-        elif isinstance(target, SDK) and target.profile == "lean":
-            print(f"::warning::{package.name} {tag} exceeds the PyPI file limit")
         else:
             tags.append(tag)
     return tags
@@ -123,12 +125,26 @@ def build_verified(
         target = package.targets[tag]
         archive = directory / filename(target.url)
         if isinstance(target, SDK):
-            actual = verify(wheel, archive, sdk=target.profile, sha256=target.sha256)
+            actual = verify(
+                wheel,
+                archive,
+                readme=package.readme,
+                sdk=target.profile,
+                sha256=target.sha256,
+            )
         elif package.checksums:
             sums = directory / filename(package.checksums.url)
-            actual = verify(wheel, archive, target.binary, checksums=sums)
+            actual = verify(
+                wheel, archive, target.binary, readme=package.readme, checksums=sums
+            )
         else:
-            actual = verify(wheel, archive, target.binary, sha256=target.sha256)
+            actual = verify(
+                wheel,
+                archive,
+                target.binary,
+                readme=package.readme,
+                sha256=target.sha256,
+            )
         if actual != sha:
             raise ValueError(f"Reconstruction failed for {wheel.name}")
         print(f"{sha}  {wheel.name}")
@@ -179,7 +195,7 @@ def plan(before: str, ref: str) -> list[dict[str, str]]:
             raise ValueError(f"Multiple recipes for {package.name}")
         seen.add(package.name)
         if platforms(package):
-            projects.append({"recipe": path.stem, "project": package.name})
+            projects.append({"recipe": path.parent.name, "project": package.name})
         elif ref != MAIN:
             raise ValueError(f"No publishable targets for {package.name}")
     return projects
@@ -214,7 +230,7 @@ def main() -> None:
         recipe = env["RECIPE"]
         if not re.fullmatch(RECIPE, recipe):
             raise ValueError("Invalid recipe filename")
-        package = load_recipe(Path("recipes") / f"{recipe}.py", ref)
+        package = load_recipe(Path("recipes") / recipe / "recipe.py", ref)
         if package.name != env["PROJECT"]:
             raise ValueError("Changed project name after planning")
         kind = prepare(

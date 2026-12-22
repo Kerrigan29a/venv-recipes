@@ -24,7 +24,7 @@ uv run --locked --python 3.14 ty check --python-version 3.14 --error-on-warning
 uv run --locked --python 3.14 mypy --python-version 3.14
 ```
 
-Use fresh output directories for integration tests. A build intentionally refuses to overwrite a wheel. To validate a release, install the engine wheel in a separate environment and run the installed command outside the source tree. Check that the source distribution contains the recipes, examples, tests and guides. The source distribution excludes historical research notes and large local SDK artifacts. The standalone runtime and package descriptions ship with the generator so offline verification can reconstruct these bytes.
+Use fresh output directories for integration tests. A build intentionally refuses to overwrite a wheel. To validate a release, install the engine wheel in a separate environment and run the installed command outside the source tree. Check that the source distribution contains the recipes, examples, tests and guides. The source distribution excludes historical research notes and large local SDK artifacts. The standalone runtime ships with the generator. Each package description lives with its recipe.
 
 ## Adding an archive format
 

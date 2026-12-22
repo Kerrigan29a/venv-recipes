@@ -5,11 +5,11 @@
 | Event | Result |
 |---|---|
 | Pull request | Run tests and static checks without publishing permissions. |
-| Push to `main` | Compare the previous and current trees for the entire push. Build added and modified `recipes/*.py` files. Upload enabled projects to TestPyPI. |
-| New tag such as `rclone-v1.76.1.post1` | Verify the corresponding recipe at a commit on `main`. Publish it to PyPI only if every filename and SHA-256 matches TestPyPI. |
+| Push to `main` | Compare the previous and current trees for the entire push. Build projects whose `recipes/<project>/recipe.py` or adjacent `README.md` changed. Upload enabled projects to TestPyPI. |
+| New tag such as `rclone-v1.76.1.post2` | Verify the corresponding recipe at a commit on `main`. Publish it to PyPI only if every filename and SHA-256 matches TestPyPI. |
 | Documentation, generator or test changes alone | Run checks. No distributions are selected. |
 
-On the first push all recipes count as additions. Renames select the new path. Deletions leave published releases intact. Recipe filenames use lower-case letters, digits, hyphens and underscores, beginning with a letter. Each recipe owns one distribution name. A changed recipe is trusted Python code. Review code, licenses, release pins, minimum platform versions and naming rights before enabling a package.
+On the first push all recipes count as additions. Renames select the new path. Deletions leave published releases intact. Recipe directory names use lower-case letters, digits, hyphens and underscores, beginning with a letter. Each recipe owns one distribution name. A changed recipe is trusted Python code. Review code, licenses, release pins, minimum platform versions and naming rights before enabling a package.
 
 ## Configure each project once
 
@@ -17,26 +17,21 @@ Use [Trusted Publishing](https://docs.pypi.org/trusted-publishers/creating-a-pro
 
 Enter owner `Kerrigan29a`, repository `pypi_tools`, workflow filename `publish.yml` and the exact environment for that index. The environment is part of the trust binding. Each upload job has a separate identity. No password or permanent PyPI token belongs in GitHub.
 
-| Project | TestPyPI environment on branch `main` | PyPI environment | Allowed tag | Wheels |
-|---|---|---|---|---|
-| `local-gh` | `testpypi-local-gh` | `pypi-local-gh` | `gh-v*` | 6 |
-| `local-gum` | `testpypi-local-gum` | `pypi-local-gum` | `gum-v*` | 5 |
-| `local-go` | `testpypi-local-go` | `pypi-local-go` | `go-v*` | 2 macOS |
-| `local-rclone` | `testpypi-local-rclone` | `pypi-local-rclone` | `rclone-v*` | 6 |
+Use `testpypi-<distribution>` for TestPyPI on the `main` branch and `pypi-<distribution>` for PyPI on tags matching `<directory>-v*`. See the [recipe catalog](../recipes/README.md) for the current names and environment bindings.
 
-In [GitHub environments](https://github.com/Kerrigan29a/pypi_tools/settings/environments), select only the branch or tag in the table for each environment. Use [rulesets and environment protections](https://docs.pypi.org/trusted-publishers/security-model/) to restrict tag creation and changes to `main` and release workflows. Consider an independent reviewer for production.
+In [GitHub environments](https://github.com/Kerrigan29a/pypi_tools/settings/environments), select only the corresponding branch or tag for each environment. Use [rulesets and environment protections](https://docs.pypi.org/trusted-publishers/security-model/) to restrict tag creation and changes to `main` and release workflows. Consider an independent reviewer for production.
 
-In [Actions variables](https://github.com/Kerrigan29a/pypi_tools/settings/variables/actions) set the repository variable `TESTPYPI_PROJECTS` to a comma-separated list of configured distribution names. For example, use `local-gh,local-go,local-gum,local-rclone` once all four test publishers exist. An absent variable gives a build-only preview on `main`. Re-run **all jobs** for the original push after enabling a project to stage its first version. Production requires its own publisher, matching TestPyPI files and a new release tag.
+In [Actions variables](https://github.com/Kerrigan29a/pypi_tools/settings/variables/actions) set the repository variable `TESTPYPI_PROJECTS` to a comma-separated list of configured distribution names. An absent variable gives a build-only preview on `main`. Re-run **all jobs** for the original push after enabling a project to stage its first version. Production requires its own publisher, matching TestPyPI files and a new release tag.
 
 ## Release one project
 
 Update the recipe's upstream version and pins. For packaging changes to an existing version increase `revision` to make a distinct `.postN` release. If shared launcher code or package documentation changes the wheel bytes, bump the revision of each affected recipe explicitly. Wait for the push's TestPyPI job, inspect the files, and test the package in a clean environment.
 
-Tag the commit that actually changed the recipe relative to its first parent. A tagged merge commit must include that recipe change. Use the filename stem, `-v`, and the exact wheel version including any packaging revision. For example, to release rclone from the current commit if it qualifies, run these commands.
+Tag the commit that actually changed the recipe relative to its first parent. A tagged merge commit must include that recipe change. Use the recipe directory name, `-v`, and the exact wheel version including any packaging revision. For example, to release rclone from the current commit if it qualifies, run these commands.
 
 ```bash
-git tag -a rclone-v1.76.1.post1 -m "Release local-rclone 1.76.1.post1"
-git push origin refs/tags/rclone-v1.76.1.post1
+git tag -a rclone-v1.76.1.post2 -m "Release local-rclone 1.76.1.post2"
+git push origin refs/tags/rclone-v1.76.1.post2
 ```
 
 The [preparation script](../scripts/release.py) verifies downloads against the recipe pins, reconstructs all eligible wheels and checks [index release digests](https://docs.pypi.org/api/json/). It runs without a publishing identity. A failed build blocks that recipe. Other projects run on separate workers and can proceed. Existing files must match exactly. A retry sends only missing files. Unexpected files, digest conflicts and yanked files stop promotion. Re-run all jobs for a partial upload. Do not move a tag or reuse a filename for new bytes.
@@ -45,4 +40,4 @@ Only the upload job can request an OIDC token. It retrieves one verified project
 
 ## Local targets
 
-The current Linux SDK tags `linux_x86_64` and `linux_aarch64` are outside [Warehouse's supported platform tags](https://github.com/pypi/warehouse/blob/main/warehouse/utils/wheel.py). Retain them for local builds until compatible Linux baselines are established. Lean SDK wheels are around 1 GB, well above the [personal project default](https://docs.pypi.org/project-management/storage-limits/) of 100 MB per file. Preparation reports skipped targets. A tag without an eligible target fails. Review the size policy and update the selector before enabling a larger project.
+The current Linux SDK tags `linux_x86_64` and `linux_aarch64` are outside [Warehouse's supported platform tags](https://github.com/pypi/warehouse/blob/main/warehouse/utils/wheel.py). Retain them for local builds until compatible Linux baselines are established. Set `local_only=True` on a recipe when redistribution or the [personal project default](https://docs.pypi.org/project-management/storage-limits/) of 100 MB per file prevents upload. Preparation reports skipped targets. A tag without an eligible target fails. Review the size policy and update the selector before enabling a larger project.

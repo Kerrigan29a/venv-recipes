@@ -26,18 +26,12 @@ def runtime_files(package: Package, tag: str, info: str) -> dict[str, bytes]:
 
 
 def description(package: Package) -> str:
-    path = Path(__file__).with_name("readmes") / f"{package.runtime}.md"
+    header = "Requires-Python: >=3.9\n" if package.runtime else ""
     return (
-        "Requires-Python: >=3.9\n"
-        "Project-URL: Source, https://github.com/Kerrigan29a/pypi_tools\n"
+        header + "Project-URL: Source, https://github.com/Kerrigan29a/pypi_tools\n"
         "Description-Content-Type: text/markdown\n\n"
-        f"# {package.name}\n\n"
         "Unofficial redistribution. A normal pip or uv install skips the comparison "
         "with the original release. [Verify the wheel before installation]"
         "(https://github.com/Kerrigan29a/pypi_tools/blob/main/docs/security.md).\n\n"
-        + path.read_text(encoding="utf-8")
-        + f"\nRun `{package.name}-clean` for a preview. Append `--apply` to remove caches and temporary files. "
-        "Use `--all --apply` to erase the tool's entire private state, including local configuration and credentials. "
-        "Stop the tool first. [Storage and cleanup details]"
-        "(https://github.com/Kerrigan29a/pypi_tools/blob/main/docs/storage.md).\n"
+        + (package.readme or f"# {package.name}\n")
     )

@@ -4,6 +4,7 @@ This directory holds dated research, decisions and experimental results. For cur
 
 | Note | Scope |
 |---|---|
+| [Finding runtime writes](filesystem-observation.md) | Source review, directory snapshots, OS tracing, a measured comparison and cleanup decisions |
 | [Threat model](threat-model.md) | Supply chain threats, current safeguards, remaining risks, priorities and verification results |
 | [Native package research](research.md) | Package contents, version managers, cleanup and trust boundaries |
 | [Packaging standards](standards.md) | Alternatives for large SDKs, a static index and a pylock experiment |

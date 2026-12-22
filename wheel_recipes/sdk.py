@@ -258,7 +258,7 @@ def render_sdk(
         )
         metadata += (
             description(package)
-            if package.runtime
+            if package.runtime or package.readme
             else (
                 "\nUnofficial redistribution with POSIX launchers. Verify against the original archive.\n"
             )
@@ -277,6 +277,8 @@ def render_sdk(
         }
         if package.runtime:
             manifest.update(schema=4, runtime=package.runtime)
+        if package.readme is not None:
+            manifest["readme"] = package.readme
         writer.add(f"{info}/METADATA", metadata.encode())
         writer.add(
             f"{info}/WHEEL",

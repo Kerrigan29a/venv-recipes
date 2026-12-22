@@ -1,3 +1,0 @@
-Install in a virtual environment and run `gum --version`. The launcher gives Gum a private home, configuration, cache and temporary directory under `var/wheel-recipes/local-gum/`. The [external editor in gum write](https://github.com/charmbracelet/gum/blob/v2.0.2/write/write.go) creates `gum.*.md` using the system temporary directory by default. Here those drafts go into `tmp`. Treat them as potentially sensitive.
-
-The inspected version did not show a persistent default Gum history or configuration file. [gum log --file](https://github.com/charmbracelet/gum/blob/v2.0.2/log/command.go), shell redirections, editors and commands invoked by `gum spin` can write elsewhere. The cleaner leaves those external outputs alone. Set `WHEEL_RECIPES_USE_SYSTEM=1` for ordinary paths.

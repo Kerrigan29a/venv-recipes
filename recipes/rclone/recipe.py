@@ -20,7 +20,7 @@ def rclone(target: str) -> Asset:
 recipe = Package(
     name="local-rclone",
     version=version,
-    revision=1,
+    revision=2,
     runtime="rclone",
     license="MIT",
     checksums=Pin(

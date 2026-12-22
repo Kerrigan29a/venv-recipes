@@ -254,7 +254,9 @@ class SDKTests(unittest.TestCase):
     def test_real_recipes(self) -> None:
         for name in ("go", "lean"):
             recipe = runpy.run_path(
-                str(Path(__file__).resolve().parents[1] / "recipes" / (name + ".py"))
+                str(
+                    Path(__file__).resolve().parents[1] / "recipes" / name / "recipe.py"
+                )
             )["recipe"]
             self.assertEqual(len(recipe.targets), 4)
             self.assertEqual({a.profile for a in recipe.targets.values()}, {name})

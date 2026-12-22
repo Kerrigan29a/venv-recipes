@@ -20,7 +20,7 @@ def gh(target: str) -> Asset:
 recipe = Package(
     name="local-gh",
     version=version,
-    revision=1,
+    revision=2,
     runtime="gh",
     license="MIT",
     checksums=Pin(

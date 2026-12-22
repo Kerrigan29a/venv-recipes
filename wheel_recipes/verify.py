@@ -99,7 +99,12 @@ def read_evidence(
 
 
 def verify_sdk(
-    wheel: Path, archive: Path, stem: str, profile: str, sha256: str | None
+    wheel: Path,
+    archive: Path,
+    stem: str,
+    profile: str,
+    sha256: str | None,
+    readme: str | None,
 ) -> str:
     if not sha256:
         raise ValueError("SDK verification requires --sha256")
@@ -120,6 +125,7 @@ def verify_sdk(
         doc["license"],
         {tag: sdk},
         revision=doc["revision"],
+        readme=readme if readme is not None else doc.get("readme"),
         runtime=doc["runtime"] if doc["schema"] == 4 else None,
     )
     with tempfile.TemporaryFile() as output:
@@ -135,6 +141,7 @@ def verify(
     binary: str | None = None,
     *,
     sdk: str | None = None,
+    readme: str | None = None,
     sha256: str | None = None,
     checksums: Path | None = None,
     identity: str | None = None,
@@ -151,7 +158,7 @@ def verify(
     if not sep or not wheel.name.endswith(".whl"):
         raise ValueError("Invalid wheel filename")
     if sdk is not None:
-        return verify_sdk(wheel, archive, stem, sdk, sha256)
+        return verify_sdk(wheel, archive, stem, sdk, sha256, readme)
     data = local(wheel, MAX_WHEEL)
     doc, sums, signature = read_evidence(io.BytesIO(data), stem)
     if doc["schema"] not in (1, 3):
@@ -179,6 +186,7 @@ def verify(
         checksums=Pin(**doc["checksums"]) if doc["checksums"] else None,
         signature=Pin(**doc["signature"]) if doc["signature"] else None,
         revision=doc["revision"],
+        readme=readme if readme is not None else doc.get("readme"),
         runtime=doc["runtime"] if doc["schema"] == 3 else None,
     )
     if identity is not None:

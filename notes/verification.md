@@ -1,12 +1,12 @@
 # Historical verification results
 
-21 December 2026 · [Command verification](../docs/recipes.md) · [SDK verification](../docs/sdks.md)
+21 December 2026 · [Command verification](../docs/recipes.md) · [SDK verification](../docs/recipes.md#sdks)
 
 These measurements describe the original builds. They are separate from the current engine's Python support policy. No package was published to PyPI.
 
 ## Engine 0.4.0 and rclone 1.76.1
 
-[Recipe](../recipes/rclone.py) · [Installation and optional verification](../docs/rclone.md) · [Official archives](https://downloads.rclone.org/v1.76.1/)
+[Recipe](../recipes/rclone/recipe.py) · [Installation and optional verification](../recipes/rclone/README.md) · [Official archives](https://downloads.rclone.org/v1.76.1/)
 
 All 25 tests passed with CPython 3.12.16 and 3.14.11 on macOS 15.7.4 Intel. Ruff, ty, mypy and the lock consistency check passed. The source distribution includes the recipe, tests and guide. The installed 0.4.0 engine on Python 3.12 reproduced the Intel Mac wheel previously built on Python 3.14.
 

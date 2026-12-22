@@ -1,0 +1,39 @@
+# GitHub CLI · local-gh
+
+Unofficial redistribution of GitHub CLI 2.108.0 for macOS, Linux and Windows on Intel and ARM64. A normal pip or uv installation skips upstream verification.
+
+The [official release](https://github.com/cli/cli/releases/tag/v2.108.0) provides ZIP and tar.gz archives. The recipe pins the upstream checksum list. Review the [independent provenance example](https://github.com/Kerrigan29a/pypi_tools/blob/main/examples/README.md) to compare release attestations and command bytes.
+
+## Build and install
+
+Use a reviewed copy of [Wheel Recipes](https://github.com/Kerrigan29a/pypi_tools/blob/main/README.md) with Python 3.11 or newer. Run from the repository root with a fresh output directory. This example targets macOS Intel. See the [recipe](https://github.com/Kerrigan29a/pypi_tools/blob/main/recipes/gh/recipe.py) for all archive names, pins and platform tags.
+
+```bash
+python3.14 -m wheel_recipes build recipes/gh --platform macosx_13_0_x86_64 --out-dir dist/new
+wheel=dist/new/local_gh-2.108.0.post2-py3-none-macosx_13_0_x86_64.whl
+```
+
+Add `--from-dir inputs` to reuse local originals with their exact filenames. For the [optional verification](https://github.com/Kerrigan29a/pypi_tools/blob/main/docs/security.md), obtain the original archive independently and put it in `inputs/`. Download the matching ZIP and checksum file from GitHub. Authenticate the checksum list independently.
+
+```bash
+python3.14 -m wheel_recipes verify "$wheel" \
+  --archive inputs/gh_2.108.0_macOS_amd64.zip \
+  --readme recipes/gh/README.md \
+  --binary gh_2.108.0_macOS_amd64/bin/gh --checksums inputs/gh_2.108.0_checksums.txt \
+  --requirements dist/new/gh-verified.txt
+
+uv --offline --no-cache --no-python-downloads venv --python python3.14 .venv-gh
+uv --offline --no-cache pip install --python .venv-gh/bin/python \
+  --no-index --no-deps --require-hashes -r dist/new/gh-verified.txt
+.venv-gh/bin/gh --version
+```
+
+## Storage and cleanup
+
+Install in a virtual environment and run `gh --version`. The launcher puts GitHub CLI settings and hosts in `var/wheel-recipes/local-gh/config/gh` under that environment. State and extensions use `state/gh`, downloads use `data/gh` and cached responses use `cache/gh` under the same root. The launcher disables telemetry and update checks.
+
+The [upstream defaults](https://github.com/cli/go-gh/blob/v2.17.1/pkg/config/config.go) include `~/.config/gh`, `~/.local/state/gh`, `~/.local/share/gh`, `~/.cache/gh` and the Windows AppData directories. A private home hides existing settings. For a single invocation with ordinary settings, set `WHEEL_RECIPES_USE_SYSTEM=1`.
+
+**Before deleting the environment**, check `gh auth status`. [Interactive login](https://cli.github.com/manual/gh_auth_login) can store a token in the system keychain or fall back to a file. Log out of the intended account with `gh auth logout --hostname github.com --user USER` if appropriate. Logout can affect other installations using the same account. Review OAuth grants separately. The cleaner leaves the keychain, Git and SSH configuration outside the environment, extensions' external writes, clones and downloads alone. Environment tokens still work.
+
+Stop the tool first. Use `local-gh-clean` to preview cache and temporary paths. Add `--apply` to delete them. Use `--all --apply` only if you intend to delete the entire private configuration, credentials, data and inventories for this package. See [cleanup and limits](https://github.com/Kerrigan29a/pypi_tools/blob/main/docs/storage.md).

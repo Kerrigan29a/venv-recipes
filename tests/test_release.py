@@ -6,6 +6,7 @@ import unittest
 import urllib.error
 import zipfile
 from contextlib import chdir
+from dataclasses import replace
 from email.message import Message
 from pathlib import Path
 from unittest.mock import patch
@@ -13,11 +14,13 @@ from urllib.response import addinfourl
 
 from scripts import release
 from wheel_recipes import Asset, Package
+from wheel_recipes.loader import load
 from wheel_recipes.sources import digest
+from wheel_recipes.verify import verify
 
 MAIN = release.MAIN
 TAG = "refs/tags/demo-v1.2.3.post1"
-DEMO = Path("recipes/demo.py")
+DEMO = Path("recipes/demo/recipe.py")
 
 
 class ReleaseTests(unittest.TestCase):
@@ -40,7 +43,7 @@ class ReleaseTests(unittest.TestCase):
         self.package = Package(
             "local-demo", "1.2.3", "MIT", {"macosx_13_0_x86_64": self.asset}, revision=1
         )
-        DEMO.parent.mkdir()
+        DEMO.parent.mkdir(parents=True)
         DEMO.write_text(
             f"from wheel_recipes import Asset, Package\nrecipe = {self.package!r}\n"
         )
@@ -59,7 +62,8 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(release.changed_recipes(self.initial, MAIN), [])
         with self.assertRaisesRegex(ValueError, "changed"):
             release.changed_recipes(release.ZERO, TAG)
-        second = Path("recipes/second.py")
+        second = Path("recipes/second/recipe.py")
+        second.parent.mkdir()
         second.write_text("new")
         self.commit()
         DEMO.write_text("modified")
@@ -68,9 +72,37 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(release.changed_recipes(release.ZERO, TAG), [DEMO])
         base = release.git("rev-parse", "HEAD")
         DEMO.unlink()
-        new = second.rename("recipes/new.py")
+        new = second.parent.rename("recipes/new") / "recipe.py"
         self.commit()
         self.assertEqual(release.changed_recipes(base, MAIN), [new])
+
+    def test_adjacent_readme_and_deleted_recipe(self) -> None:
+        readme = DEMO.with_name("README.md")
+        readme.write_text("# Demo\n")
+        changed = self.commit()
+        self.assertEqual(release.changed_recipes(self.initial, MAIN), [DEMO])
+        self.assertEqual(load(DEMO.parent), load(DEMO))
+        package = load(DEMO)
+        self.assertEqual(package.readme, "# Demo\n")
+        self.assertEqual(release.platforms(replace(package, local_only=True)), [])
+        archive = Path("demo.zip")
+        archive.write_bytes(self.raw)
+        files = release.build_verified(
+            package, list(package.targets), Path("."), Path("out")
+        )
+        (name,) = files
+        wheel = Path("out") / name
+        with zipfile.ZipFile(wheel) as z:
+            metadata = next(path for path in z.namelist() if path.endswith("/METADATA"))
+            self.assertIn(b"# Demo", z.read(metadata))
+        with self.assertRaisesRegex(ValueError, "canonical"):
+            verify(wheel, archive, "demo", sha256=digest(self.raw), readme="# Other")
+        readme.unlink()
+        removed = self.commit()
+        self.assertEqual(release.changed_recipes(changed, MAIN), [DEMO])
+        DEMO.unlink()
+        self.commit()
+        self.assertEqual(release.changed_recipes(removed, MAIN), [])
 
     def test_immutable_tags_on_main_only(self) -> None:
         self.assertEqual(release.changed_recipes(release.ZERO, TAG), [DEMO])
@@ -90,7 +122,8 @@ class ReleaseTests(unittest.TestCase):
             release.plan(release.ZERO, MAIN),
             [{"recipe": "demo", "project": "local-demo"}],
         )
-        Path("recipes/duplicate.py").write_text(DEMO.read_text())
+        Path("recipes/duplicate").mkdir()
+        Path("recipes/duplicate/recipe.py").write_text(DEMO.read_text())
         self.commit()
         with self.assertRaisesRegex(ValueError, "Multiple recipes"):
             release.plan(release.ZERO, MAIN)

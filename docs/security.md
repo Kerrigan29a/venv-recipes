@@ -19,27 +19,27 @@ You can combine both checks. The verifier's `--requirements` option records the 
 
 | Input | What to provide to `verify` |
 |---|---|
-| Go or Lean SDK | `--sdk go` or `--sdk lean` and an independent archive `--sha256`. See [SDK sources and exact commands](sdks.md#verify-the-original-archives). |
-| Single command | `--binary` with the exact member path and either an independent archive `--sha256` or an authenticated `--checksums` file. |
-| Single command with a Sigstore bundle | `--binary`, the approved workflow `--identity` and `--release OWNER/REPO@TAG`. Use a trusted Cosign installation. See the [signed example](recipes.md#verify-before-installing) for optional offline trust roots. |
-| rclone with an OpenPGP-signed checksum list | Authenticate the list separately and pass the ZIP digest with `--sha256`. See [rclone verification](rclone.md#optional-verification). |
+| SDK | `--sdk PROFILE` and an independent archive `--sha256`. |
+| Command | `--binary` with the exact member path and either an independent archive `--sha256` or an authenticated `--checksums` file. |
+| Command with a Sigstore bundle | `--binary`, the approved workflow `--identity` and `--release OWNER/REPO@TAG`. Use an independently trusted Cosign installation. Pass `--trusted-root PATH` for offline trust material. |
+| OpenPGP-signed checksums | Authenticate the list separately and pass the approved archive digest or list. |
+| Package documentation | `--readme PATH` compares the Markdown with a trusted copy without running the recipe. Without this option, the verifier uses the wheel's own Markdown as a declaration. |
 
 ## Reconstruct the wheel
 
-This example uses Go on an Intel Mac. Set `VERIFIER_PYTHON` to the absolute path of the Python interpreter in the trusted verifier environment. Set `ARCHIVE_SHA256` to the previously approved SHA-256 for the exact [Go archive](https://go.dev/dl/#go1.27.5). Place the two files in a private working directory. Start with an unused path for the requirements file.
+Choose the exact arguments in the [project README](../README.md#quick-start) for the desired recipe. The example below assumes a single command and an independently verified archive digest. Set the paths and variables before running it.
 
 ```bash
 set -eu
-wheel=local_go-1.27.5.post1-py3-none-macosx_13_0_x86_64.whl
-"$VERIFIER_PYTHON" -I -B -m wheel_recipes verify "$wheel" \
-  --sdk go --archive go1.27.5.darwin-amd64.tar.gz \
-  --sha256 "$ARCHIVE_SHA256" --requirements go-verified.txt
+"$VERIFIER_PYTHON" -I -B -m wheel_recipes verify "$WHEEL" \
+  --binary "$MEMBER" --archive "$ARCHIVE" --readme "$TRUSTED_README" \
+  --sha256 "$ARCHIVE_SHA256" --requirements verified.txt
 ```
 
 The verifier checks the archive and reconstructs the complete wheel, including the launchers, cleanup commands and package descriptions. Use the reviewed verifier revision that generated the wheel. It uses some declarations supplied by the wheel itself. **You still have to approve the release identity.** After a successful check, inspect the manifest without importing the received package.
 
 ```bash
-"$VERIFIER_PYTHON" -I -B - "$wheel" <<'PY'
+"$VERIFIER_PYTHON" -I -B - "$WHEEL" <<'PY'
 import json
 import sys
 import zipfile
@@ -65,12 +65,12 @@ uv --no-config --offline --no-cache --no-python-downloads venv \
   --python "$(command -v python3)" "$base/.venv"
 uv --no-config --offline --no-cache --no-python-downloads pip install \
   --python "$base/.venv/bin/python" --no-index --no-deps \
-  --only-binary :all: --require-hashes -r go-verified.txt
+  --only-binary :all: --require-hashes -r verified.txt
 ```
 
-These [uv options](https://docs.astral.sh/uv/reference/cli/) restrict installation to local, approved wheels. This procedure assumes trusted environment variables, tools and local storage. The native wheels have no Python dependencies. Use a separately reviewed dependency lock for the verifier itself.
+These [uv options](https://docs.astral.sh/uv/reference/cli/) restrict installation to local, approved wheels. This procedure assumes trusted environment variables, tools and local storage. The packaged launchers require Python 3.9 or newer and have no third-party dependencies. Use a separately reviewed dependency lock for the verifier itself.
 
-Before running a tool, check which executable you will invoke. Prefer an explicit path such as `"$base/.venv/bin/go"`. Keep unrelated packages and untrusted writers out of the environment. Delete the temporary directory when finished.
+Before running a tool, check which executable you will invoke. Prefer an explicit path such as `"$base/.venv/bin/demo"`. Keep unrelated packages and untrusted writers out of the environment. Delete the temporary directory when finished.
 
 A [virtual environment](https://docs.python.org/3/library/venv.html) separates installed packages. A native executable, a Python recipe and a project's build scripts run with the permissions of their process. The installer's offline setting ends with the installer. Use OS isolation and restrict access to secrets, files and the network when evaluating untrusted code.
 

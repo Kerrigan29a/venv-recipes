@@ -144,7 +144,7 @@ class Tests(unittest.TestCase):
 
     def test_rclone_release_layout(self) -> None:
         recipe: Package = runpy.run_path(
-            str(Path(__file__).resolve().parents[1] / "recipes/rclone.py")
+            str(Path(__file__).resolve().parents[1] / "recipes/rclone/recipe.py")
         )["recipe"]
         self.assertEqual(recipe.name, "local-rclone")
         assert recipe.checksums is not None
@@ -380,7 +380,7 @@ class Tests(unittest.TestCase):
 
     def test_sample_recipes(self) -> None:
         for name, count in (("gum", 5), ("gh", 6), ("rclone", 6)):
-            path = Path(__file__).resolve().parents[1] / "recipes" / (name + ".py")
+            path = Path(__file__).resolve().parents[1] / "recipes" / name / "recipe.py"
             recipe = runpy.run_path(str(path))["recipe"]
             self.assertEqual(len(recipe.targets), count)
 

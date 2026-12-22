@@ -116,6 +116,8 @@ class Package:
     signature: Pin | None = None
     revision: int = 0
     runtime: str | None = None
+    readme: str | None = None
+    local_only: bool = False
 
     def __post_init__(self) -> None:
         require(r"[a-z0-9]+(-[a-z0-9]+)*", self.name, "distribution name")
@@ -123,6 +125,18 @@ class Package:
         require(r"[A-Za-z0-9][A-Za-z0-9.+-]*", self.license, "license identifier")
         if type(self.revision) is not int or self.revision < 0:
             raise ValueError("Invalid packaging revision")
+        if self.readme is not None and (
+            not isinstance(self.readme, str)
+            or not self.readme.strip()
+            or len(self.readme.encode()) > 65536
+            or "\x00" in self.readme
+            or "\r" in self.readme
+        ):
+            raise ValueError(
+                "Expected a nonempty UTF-8 README up to 64 KiB with LF line endings"
+            )
+        if type(self.local_only) is not bool:
+            raise ValueError("Expected a boolean local_only flag")
         if self.checksums is not None and not isinstance(self.checksums, Pin):
             raise ValueError("Expected a Pin for checksums")
         if self.signature is not None and (

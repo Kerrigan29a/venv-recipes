@@ -1,6 +1,6 @@
 # Distribution options for large SDKs
 
-Review and local experiment, 21 December 2026 · [SDK instructions](../docs/sdks.md)
+Review and local experiment, 21 December 2026 · [SDK instructions](../docs/recipes.md#sdks)
 
 ## Why the complete wheel is still useful
 

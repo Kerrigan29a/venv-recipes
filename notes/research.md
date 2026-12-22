@@ -1,6 +1,6 @@
 # Native binaries in a disposable virtual environment
 
-Investigation from 18 December 2026, updated after the SDK experiments on 21 December. See [the standalone GitHub CLI comparison](../examples/README.md), [SDK instructions](../docs/sdks.md) and [distribution options](standards.md).
+Investigation from 18 December 2026, updated after the SDK experiments on 21 December. See [the standalone GitHub CLI comparison](../examples/README.md), [SDK instructions](../docs/recipes.md#sdks) and [distribution options](standards.md).
 
 For one version per project, let the environment choose the executable. The key trust question is **when the user obtains the binary**. A pinned wheel hash covers everything inside that wheel. Anything fetched later needs an independent integrity check.
 
