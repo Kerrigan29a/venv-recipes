@@ -122,3 +122,34 @@ Before running a tool, check which executable you will invoke. Prefer an explici
 A [virtual environment](https://docs.python.org/3/library/venv.html) separates installed packages. A native executable, a Python recipe and a project's build scripts run with the permissions of their process. The installer's offline setting ends with the installer. Use OS isolation and restrict access to secrets, files and the network when evaluating untrusted code.
 
 See the [threat assessment](../notes/threat-model.md) for limits, measured results, release controls and incident response.
+
+## Check an installed environment for changes
+
+Use this optional check before a sensitive build or when investigating unexpected behavior. It works with bundled tools and downloaded SDKs. It follows the [Tripwire](https://github.com/Tripwire/tripwire-open-source) approach of comparing files with a previously approved baseline. The Python [installation record](https://packaging.python.org/en/latest/specifications/recording-installed-packages/) can omit hashes and does not track arbitrary additions after installation.
+
+1. Start with a new, private environment. Verify every input independently and finish installing any SDKs you intend to use. Stop processes writing to the environment.
+2. Run the verifier **from a separate trusted Python installation**. Use an absolute path for `VERIFIER_PYTHON`. Take the baseline once and keep the resulting SHA-256 in protected storage independent of the target and the baseline file. The inventory includes filenames, so keep it private.
+
+```bash
+"$VERIFIER_PYTHON" -I -B -m wheel_recipes snapshot \
+  --venv .venv --output approved-environment.jsonl
+```
+
+The snapshot streams [JSON Lines](https://jsonlines.org/) into a private work file and publishes the completed reference only after writing its final count. Choose an output directory outside the environment on a filesystem that supports hard links. If interrupted, rerun the snapshot command with `--resume` and the same output path. Keep the adjacent `.partial` file protected. A partial file cannot serve as a completed baseline.
+
+Only resume an observation that you trust. Resumption reuses the saved prefix while paths and file metadata match. A torn last line or a mismatch restarts hashing at that point. Metadata alone cannot prove the earlier bytes are still present. After resuming, run a full audit before approving the new baseline. Discard untrusted checkpoints and start fresh under a different filename.
+
+3. Later, supply the saved digest as `APPROVED_SHA256`. Recomputing it from the candidate inventory would allow an attacker to replace both copies. Leave the environment idle during the scan.
+
+```bash
+"$VERIFIER_PYTHON" -I -B -m wheel_recipes audit \
+  --venv .venv --baseline approved-environment.jsonl --sha256 "$APPROVED_SHA256"
+```
+
+Both commands use the generator's Python 3.11+ interpreter, even when the target uses Python 3.9. The default `--jobs auto` uses half the available logical CPUs rounded up when the GIL is enabled, or all available CPUs for a free-threaded interpreter with the GIL disabled. It respects reported affinity and caps concurrency at 32 readers. This is a starting point. Storage and load matter. Pass `--jobs N` to choose 1–32 threads, including `--jobs 1` for sequential scans. Worker count does not affect the inventory format or digest.
+
+A full audit always starts from scratch. The verifier never launches the target interpreter. It reads all regular files, including SDK libraries, launchers, dependencies, `.pth` files, bytecode, settings and caches. It records file types, permission bits and owner IDs as reported by the OS. It hashes symlink destinations as link text without following links. Unsupported special files and junctions stop the scan. The limits are 500,000 paths and a 128 MiB inventory.
+
+A mismatch returns a nonzero exit code and lists up to 30 added, changed or removed paths. Treat unexplained changes as a reason to stop and rebuild from trusted inputs. Preserve the old evidence. For an intentional upgrade, review the differences before approving a new baseline under a different filename. Even normal commands can create caches and bytecode. Full scans make the most sense for a stable, dedicated environment.
+
+This measures changes between observations. It cannot detect a compromise that predates the baseline or a temporary change that was reverted. It does not cover the contents of external symlink targets, the OS, external interpreters, extended attributes or ACLs. A compromised verifier or a concurrent writer can invalidate the result. A hash is useful only while the approved value remains trustworthy. Protect or sign it outside the environment.

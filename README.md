@@ -43,6 +43,7 @@ When a pull request merges into `main`, GitHub Actions builds the changed recipe
 ## Guides
 
 - [Verify an upstream release and install by hash](docs/security.md)
+- [Check an installed environment for changes](docs/security.md#check-an-installed-environment-for-changes)
 - [Understand storage and cleanup](docs/storage.md)
 - [Build a wheel locally](docs/recipes.md#build-locally)
 - [Write a recipe or add a plugin](docs/recipes.md)

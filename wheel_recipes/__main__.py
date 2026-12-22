@@ -5,8 +5,11 @@ import zipfile
 from pathlib import Path
 
 from . import filename
+from ._parallel import workers
 from .build import build, native_package
 from .downloader import manifest, sdk_hash, verify_downloader
+from .integrity import audit as audit_environment
+from .integrity import snapshot
 from .loader import load
 from .platforms import index_platform
 from .sources import digest as sha256_digest
@@ -118,9 +121,41 @@ def main() -> None:
         "--requirements", type=Path, help="Write a hashed local wheel requirement"
     )
 
+    capture = commands.add_parser(
+        "snapshot", help="Record an external inventory of a trusted virtual environment"
+    )
+    capture.add_argument("--venv", type=Path, required=True)
+    capture.add_argument("--output", type=Path, required=True)
+    scan = commands.add_parser(
+        "audit", help="Detect changes to a virtual environment from outside it"
+    )
+    scan.add_argument("--venv", type=Path, required=True)
+    scan.add_argument("--baseline", type=Path, required=True)
+    scan.add_argument(
+        "--sha256", required=True, help="Trusted SHA-256 of the baseline file"
+    )
+
+    for command in (capture, scan):
+        command.add_argument(
+            "--jobs",
+            type=workers,
+            default="auto",
+            metavar="auto|N",
+            help="File hashing threads (auto or 1-32)",
+        )
+    capture.add_argument(
+        "--resume",
+        action="store_true",
+        help="Continue a trusted interrupted inventory from OUTPUT.partial",
+    )
     args = parser.parse_args()
     try:
-        if args.action == "runtime-hash":
+        if args.action == "snapshot":
+            print(snapshot(args.venv, args.output, args.jobs, resume=args.resume))
+        elif args.action == "audit":
+            count = audit_environment(args.venv, args.baseline, args.sha256, args.jobs)
+            print(f"Verified {count} paths against the approved baseline.")
+        elif args.action == "runtime-hash":
             pin = load(args.recipe).runtime_sha256
             if pin is None:
                 raise ValueError("This recipe has no runtime")
