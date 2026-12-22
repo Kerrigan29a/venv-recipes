@@ -71,43 +71,7 @@ Only the two Intel Mac wheels were executed and kept in `dist/sdk/`. The Lean AR
 
 ## Single-command wheels from engine 0.1.0
 
-Eleven wheels were built using Python 3.9.6 and verified with Python 3.14.11. The installed verifier was also tested on 3.9.6. Only the Mac Intel builds were run. Compatibility claims for other platforms still need testing on those targets.
-
-## Gum 2.0.2
-
-The [signed upstream list](https://github.com/charmbracelet/gum/releases/tag/v2.0.2) was checked with Cosign 3.1.7 and the [pinned Sigstore root](https://github.com/sigstore/root-signing/blob/f3d17a5c80785ee8f04c5f6d4aee85e12a9cd986/targets/trusted_root.json). The verifier's digest matched the [Cosign release](https://github.com/sigstore/cosign/releases/tag/v3.1.7). This assumes initial trust in those sources.
-
-The certificate identified the shared workflow `charmbracelet/meta/.github/workflows/goreleaser.yml@refs/heads/main`, called from `charmbracelet/gum` for `refs/tags/v2.0.2`. Incorrect identities, repositories and tags failed the check.
-
-### `local_gum-2.0.2-py3-none-macosx_13_0_arm64.whl`
-
-- [Upstream archive](https://github.com/charmbracelet/gum/releases/download/v2.0.2/gum_2.0.2_Darwin_arm64.tar.gz) · `4777a69b1170b8db23c95d5889fb32186cfda1a3ac950d339aa17e3513633890`
-- `gum_2.0.2_Darwin_arm64/gum` · `74cab6235944c0e39e69edfceef81150064687dd29cacec5ec1e954637f55d0c`
-- Local wheel · `b62bd79784a232d9446b130ef10a864c94ab490505dddde27952a46675d29ac7`
-
-### `local_gum-2.0.2-py3-none-macosx_13_0_x86_64.whl`
-
-- [Upstream archive](https://github.com/charmbracelet/gum/releases/download/v2.0.2/gum_2.0.2_Darwin_x86_64.tar.gz) · `5374966c7c7199ea879fcaa525ddc6d447a098d3d35496e430a9a1ef38d30485`
-- `gum_2.0.2_Darwin_x86_64/gum` · `e0ddf196505545d8e3f8e8f84e9dfbce34dcb100731009993b2eb22a904dd0db`
-- Local wheel · `83c895c1df22299ce41f44b969b790009e7f2b4cf5ddd9fcdcf5bb1c541d0605`
-
-### `local_gum-2.0.2-py3-none-manylinux_2_17_aarch64.whl`
-
-- [Upstream archive](https://github.com/charmbracelet/gum/releases/download/v2.0.2/gum_2.0.2_Linux_arm64.tar.gz) · `8ebf8b54ec1e8c81f2bb58b59ff9b70998186a4d11375f0cf357b80e0ccfa1d5`
-- `gum_2.0.2_Linux_arm64/gum` · `fc96f57edf6c01bbe7d69e43373ce15bcefb91032733d5c7f0864a0f898e661e`
-- Local wheel · `31b238747a16faac8f3ebc23a84785364cc1090f5c8f2eae3f6f880d6d0b5987`
-
-### `local_gum-2.0.2-py3-none-manylinux_2_17_x86_64.whl`
-
-- [Upstream archive](https://github.com/charmbracelet/gum/releases/download/v2.0.2/gum_2.0.2_Linux_x86_64.tar.gz) · `d842e06d93dbed90af48cb8dd10698db6f22e331fc40346bb37bbc753109edc2`
-- `gum_2.0.2_Linux_x86_64/gum` · `279fb12ba05ebfec7ef77707c3874800b42acdc4d62f83d854b780d91db5e034`
-- Local wheel · `19ff5b5ed27e271d302ed82836b9b1cb1f9eb14d985c50327bb38e663948dd1f`
-
-### `local_gum-2.0.2-py3-none-win_amd64.whl`
-
-- [Upstream archive](https://github.com/charmbracelet/gum/releases/download/v2.0.2/gum_2.0.2_Windows_x86_64.zip) · `0397091dec9b4e8f00e02b90fd3eb07bf45acabbdb61d67437950f18e03a8b79`
-- `gum_2.0.2_Windows_x86_64/gum.exe` · `cd1cb7c44ccf5c19535c98d2afc55e677dda3023c9662af9322176f9e9f9835f`
-- Local wheel · `5101bf97e2fefe1fd63ec568a43794319834e93126bcd8ab6770670904dceb5c`
+The six wheels below were built using Python 3.9.6 and verified with Python 3.14.11. The installed verifier was also tested on 3.9.6. Only the Mac Intel builds were run. Compatibility claims for other platforms still need testing on those targets.
 
 ## GitHub CLI 2.108.0
 
