@@ -34,6 +34,10 @@ GitHub must report a [merged pull request associated with the push tip](https://
 
 For a transient failure or partial upload, **re-run all jobs on the original release run**. Each index receives only missing files. Matching releases skip the upload. An unexpected file, a yanked file or a different digest stops that distribution. Investigate discrepancies before making a new revision. A failed readback cannot undo a public upload.
 
+If a token is missing, check the [environment secret names](own-catalog.md#account-tokens) and the [named secrets passed to the reusable workflow](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#passing-inputs-and-secrets-to-a-reusable-workflow). The caller must pass each name even when the value exists only in the upload environment. Keep the two tokens in their respective environments.
+
+If the fix changes the workflow itself, a rerun of an old commit still uses its original workflow. Merge the fix with a change to each affected recipe. A clarification in the `recipe.py` docstring can select a release without changing the wheel. Compare the rebuilt digests with the original build before retrying a partial release.
+
 ## Local targets
 
 The [platform policy](../wheel_recipes/platforms.py) applies the same allowlist during planning and inspection. [Warehouse](https://github.com/pypi/warehouse/blob/main/warehouse/utils/wheel.py) accepts `linux_armv6l` and `linux_armv7l` alongside supported manylinux and musllinux tags. Generic tags such as `linux_x86_64` stay local. Establish a compatible baseline before claiming [manylinux support](https://peps.python.org/pep-0600/). [Archive selectors and host-specific builds](recipes.md#upstream-archives) stay outside the release plan.

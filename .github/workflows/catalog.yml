@@ -2,6 +2,11 @@ name: Check and promote one recipe
 
 on:
   workflow_call:
+    secrets:
+      TESTPYPI_API_TOKEN:
+        required: true
+      PYPI_API_TOKEN:
+        required: true
     inputs:
       project:
         required: true
@@ -85,6 +90,14 @@ jobs:
       name: catalog-testpypi
       url: https://test.pypi.org/project/${{ inputs.project }}/${{ inputs.version }}/
     steps:
+      - name: Require the TestPyPI environment token
+        env:
+          HAS_TOKEN: ${{ secrets.TESTPYPI_API_TOKEN != '' }}
+        run: |
+          if [ "$HAS_TOKEN" != true ]; then
+            echo "::error::Missing TESTPYPI_API_TOKEN in catalog-testpypi"
+            exit 1
+          fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.inspect.outputs.testpypi-id }}
@@ -133,6 +146,14 @@ jobs:
       name: catalog-pypi
       url: https://pypi.org/project/${{ inputs.project }}/${{ inputs.version }}/
     steps:
+      - name: Require the PyPI environment token
+        env:
+          HAS_TOKEN: ${{ secrets.PYPI_API_TOKEN != '' }}
+        run: |
+          if [ "$HAS_TOKEN" != true ]; then
+            echo "::error::Missing PYPI_API_TOKEN in catalog-pypi"
+            exit 1
+          fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.inspect.outputs.pypi-id }}

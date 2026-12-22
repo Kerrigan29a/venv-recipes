@@ -1,5 +1,6 @@
-"""GitHub CLI, including the flat layout of the Windows archive.
+"""Package GitHub CLI from archives pinned by the release checksum list.
 
+Windows ZIPs contain bin/gh.exe directly under the archive root.
 The runtime redirects GitHub CLI state and leaves the system keychain alone.
 """
 

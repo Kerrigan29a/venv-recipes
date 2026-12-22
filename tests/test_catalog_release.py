@@ -170,6 +170,29 @@ class CatalogReleaseTests(unittest.TestCase):
             index.assert_called_once_with("pypi.org", PROJECT, VERSION)
 
 
+class PublishingCredentialsTests(unittest.TestCase):
+    def test_only_named_environment_tokens_reach_their_upload_steps(self) -> None:
+        caller = (WORKFLOWS / "publish.yml").read_text()
+        call = caller.split("\n  catalog:\n", 1)[1].split("\n  publish:\n", 1)[0]
+        workflow = (WORKFLOWS / "catalog.yml").read_text()
+        contract, jobs = workflow.split("\njobs:\n", 1)
+        self.assertNotIn("secrets: inherit", call)
+        for index in ("testpypi", "pypi"):
+            with self.subTest(index=index):
+                secret = index.upper() + "_API_TOKEN"
+                reference = "${{ secrets." + secret + " }}"
+                self.assertIn(f"      {secret}: {reference}\n", call)
+                self.assertIn(f"      {secret}:\n        required: true", contract)
+                job = jobs.split(f"  {index}:\n", 1)[1].split(
+                    f"\n  verify-{index}:\n", 1
+                )[0]
+                self.assertIn(f"name: catalog-{index}\n", job)
+                self.assertIn("permissions: {}", job)
+                self.assertNotIn("actions/checkout@", job)
+                self.assertIn("password: " + reference, job)
+                self.assertEqual(jobs.count(reference), 1)
+
+
 @unittest.skipUnless(shutil.which("jq") and shutil.which("bash"), "Needs jq and bash")
 class MergeTests(unittest.TestCase):
     def test_only_the_merged_tip_into_this_repository_counts(self) -> None:
