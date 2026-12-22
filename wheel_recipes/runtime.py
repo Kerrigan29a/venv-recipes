@@ -5,9 +5,19 @@ from pathlib import Path
 
 from . import SDK, Package
 
+SOURCE = "https://github.com/Kerrigan29a/wheel-recipes"
+
 
 def module_name(name: str) -> str:
     return "_wheel_recipes_" + name.replace("-", "_")
+
+
+def upstream_link(package: Package, archive_url: str) -> str:
+    """All wheels of a release share the same public link when configured."""
+    if package.release_url is not None:
+        return f"Project-URL: Upstream release, {package.release_url}\n"
+    # Keep previously published packages reproducible.
+    return f"Project-URL: Upstream archive, {archive_url}\n"
 
 
 def runtime_files(package: Package, tag: str, info: str) -> dict[str, bytes]:
@@ -41,7 +51,7 @@ def runtime_files(package: Package, tag: str, info: str) -> dict[str, bytes]:
 def description(package: Package) -> str:
     header = "Requires-Python: >=3.9\n" if package.runtime else ""
     return (
-        header + "Project-URL: Source, https://github.com/Kerrigan29a/wheel-recipes\n"
+        header + f"Project-URL: Source, {SOURCE}\n"
         "Description-Content-Type: text/markdown\n\n"
         "Unofficial redistribution. A normal pip or uv install skips the comparison "
         "with the original release. [Verify the wheel before installation]"

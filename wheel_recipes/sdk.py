@@ -5,78 +5,30 @@ import csv
 import io
 import json
 import os
-import posixpath
-import re
-import stat
-import tarfile
 import tempfile
-import unicodedata
 import zipfile
-from collections.abc import Generator, Iterator
+from collections.abc import Generator
 from contextlib import closing
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from pathlib import Path
 from typing import IO
 
 from . import SDK, Package, Pin, filename
-from .archives import tar_reader
+from ._sdk_tree import (
+    MAX_SDK,
+    MAX_TREE,
+    MIB,
+    Entry,
+    Reader,
+    archive_entries,
+    copy_hash,
+    write_tree,
+)
 from .platforms import is_windows
-from .runtime import description, runtime_files
-from .sources import MAX_SDK, MIB, Reader, bounded, copy_hash, copy_pinned, tar_member
+from .runtime import description, runtime_files, upstream_link
+from .sources import copy_pinned
 
 MAX_OUTPUT = 2 * 1024 * MIB
-MAX_TREE = 6 * 1024 * MIB
-MAX_ENTRIES = 60000
-
-
-@dataclass(frozen=True)
-class Entry:
-    name: str
-    executable: bool = False
-    stream: Reader | None = None
-    link: str | None = None
-
-
-def zip_entries(archive: IO[bytes]) -> Iterator[Entry]:
-    total = 0
-    with zipfile.ZipFile(archive) as source:
-        if len(source.infolist()) > MAX_ENTRIES:
-            raise ValueError("SDK archive exceeds limits")
-        for item in source.infolist():
-            total += item.file_size
-            if total > MAX_TREE:
-                raise ValueError("SDK archive exceeds limits")
-            mode = item.external_attr >> 16
-            kind = stat.S_IFMT(mode)
-            if item.orig_filename != item.filename or item.flag_bits & 1:
-                raise ValueError("Invalid SDK ZIP member")
-            if item.is_dir():
-                if kind not in (0, stat.S_IFDIR) or item.file_size:
-                    raise ValueError("Invalid SDK directory")
-                yield Entry(item.filename.removesuffix("/"))
-            else:
-                if kind not in (0, stat.S_IFREG):
-                    raise ValueError(f"Unexpected SDK file type: {item.filename}")
-                with source.open(item) as stream:
-                    yield Entry(item.filename, bool(mode & 0o111), stream)
-
-
-def tar_entries(tar: tarfile.TarFile) -> Iterator[Entry]:
-    for i, member in enumerate(tar):
-        if i >= MAX_ENTRIES or member.offset_data + member.size > MAX_TREE:
-            raise ValueError("SDK archive exceeds limits")
-        if member.isdir():
-            yield Entry(member.name)
-        elif member.issym() or member.islnk():
-            dest = member.linkname
-            if member.issym():
-                dest = posixpath.join(posixpath.dirname(member.name), dest)
-            yield Entry(member.name, link=posixpath.normpath(dest))
-        elif member.isfile() and member.size >= 0:
-            with tar_member(tar, member) as stream:
-                yield Entry(member.name, bool(member.mode & 0o111), stream)
-        else:
-            raise ValueError(f"Unexpected SDK file type: {member.name}")
 
 
 def authenticated(sdk: SDK, directory: Path | None) -> Generator[Entry, None, None]:
@@ -85,44 +37,7 @@ def authenticated(sdk: SDK, directory: Path | None) -> Generator[Entry, None, No
     with tempfile.TemporaryFile() as f:
         copy_pinned(Pin(sdk.url, sdk.sha256), directory, f, MAX_SDK)
         f.seek(0)
-        if name.endswith(".zip"):
-            yield from zip_entries(f)
-        else:
-            decode = tar_reader(name)
-            with (
-                decode(f) as unpacked,
-                tarfile.open(fileobj=unpacked, mode="r|", bufsize=65536) as tar,
-            ):
-                yield from tar_entries(tar)
-
-
-_WINDOWS_DEVICE = re.compile(
-    r"(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9¹²³])", re.IGNORECASE
-)
-
-
-def check_windows_path(path: str) -> None:
-    for part in path.split("/"):
-        if (
-            part.endswith((" ", "."))
-            or any(c in part for c in '<>"|?*')
-            or _WINDOWS_DEVICE.fullmatch(part.partition(".")[0].rstrip(" "))
-        ):
-            raise ValueError(f"Unsafe Windows SDK path: {path!r}")
-
-
-def relative_path(root: str, path: str) -> str:
-    parts = path.split("/")
-    if (
-        parts[0] != root
-        or any(p in ("", ".", "..") for p in parts)
-        or "\\" in path
-        or ":" in path
-        or not path.isprintable()
-        or len(path) > 1024
-    ):
-        raise ValueError(f"Unsafe SDK path: {path!r}")
-    return "/".join(parts[1:])
+        yield from archive_entries(name, f)
 
 
 def launcher(name: str, command: str) -> bytes:
@@ -178,83 +93,18 @@ class Writer:
             self.csv.writerow((path, "sha256=" + encoded, size))
         return sha.hex()
 
+    def copy(self, path: str, target: str, executable: bool) -> None:
+        # zipfile cannot read and write a member at the same time.
+        with tempfile.SpooledTemporaryFile(max_size=MIB) as copy:
+            with self.zip.open(target) as content:
+                copy_hash(content, copy, MAX_TREE - self.total)
+            copy.seek(0)
+            self.add(path, copy, executable)
+
     def finish(self, info: str) -> None:
         path = f"{info}/RECORD"
         self.csv.writerow((path, "", ""))
         self.add(path, self.inventory.getvalue().encode(), record=False)
-
-
-def write_tree(
-    writer: Writer, entries: Iterator[Entry], sdk: SDK, prefix: str, tag: str
-) -> tuple[dict[str, bytes], dict[str, str], int, int]:
-    windows = is_windows(tag)
-    seen = set()
-    directories: set[str] = set()
-    leaves: set[str] = set()
-    links = {}
-    files = {}
-    licenses = {}
-    for entry in entries:
-        path = relative_path(sdk.root, entry.name)
-        if windows:
-            check_windows_path(path)
-        key = unicodedata.normalize("NFC", path).casefold()
-        if key in seen:
-            raise ValueError(f"Duplicate SDK path: {path}")
-        seen.add(key)
-        parent = posixpath.dirname(key)
-        while parent:
-            if parent in leaves:
-                raise ValueError(f"SDK file used as directory: {path}")
-            directories.add(parent)
-            parent = posixpath.dirname(parent)
-        if entry.stream is None and entry.link is None:
-            directories.add(key)
-            continue
-        if not path or key in directories:
-            raise ValueError(f"Expected SDK directory: {entry.name}")
-        leaves.add(key)
-        if entry.link is not None:
-            links[path] = relative_path(sdk.root, entry.link)
-            continue
-        assert entry.stream is not None
-        executable = entry.executable or (windows and path.lower().endswith(".exe"))
-        if path in ("LICENSE", "LICENSES", "PATENTS"):
-            licenses[path] = bounded(entry.stream, MIB)
-            sha = writer.add(prefix + path, licenses[path], executable)
-        else:
-            sha = writer.add(prefix + path, entry.stream, executable)
-        files[path] = (executable, sha)
-
-    # Wheel installers have no portable symlink support. Only copy files from
-    # inside this verified archive, and reject cycles, directories and escapes.
-    for path, target in links.items():
-        chain = {path}
-        while target in links:
-            if target in chain or len(chain) > 40:
-                raise ValueError("Invalid SDK link chain")
-            chain.add(target)
-            target = links[target]
-        if target not in files:
-            raise ValueError(f"Missing SDK link target: {target}")
-        executable, sha = files[target]
-        # zipfile cannot read and write a member at the same time.
-        with tempfile.SpooledTemporaryFile(max_size=MIB) as copy:
-            with writer.zip.open(prefix + target) as content:
-                copy_hash(content, copy, MAX_TREE - writer.total)
-            copy.seek(0)
-            writer.add(prefix + path, copy, executable)
-        files[path] = (executable, sha)
-
-    if not licenses.get("LICENSE"):
-        raise ValueError("Missing SDK license")
-    commands = {}
-    for cmd, exe in zip(sdk.commands, sdk.executables(tag), strict=True):
-        path = f"bin/{exe}"
-        if path not in files or not files[path][0]:
-            raise ValueError(f"Missing executable SDK command: {cmd}")
-        commands[cmd] = files[path][1]
-    return licenses, commands, len(files), len(links)
 
 
 def wheel_parts(package: Package, tag: str) -> tuple[str, str, str]:
@@ -277,7 +127,14 @@ def render_sdk(
         zipfile.ZipFile(output, "w") as wheel,
     ):
         writer = Writer(wheel)
-        licenses, commands, count, links = write_tree(writer, entries, sdk, tree, tag)
+        licenses, commands, count, links = write_tree(
+            writer,
+            entries,
+            sdk.root,
+            dict(zip(sdk.commands, sdk.executables(tag), strict=True)),
+            is_windows(tag),
+            tree,
+        )
         if package.runtime:
             for path, content in runtime_files(package, tag, info).items():
                 writer.add(path, content, compress=False)
@@ -297,7 +154,7 @@ def render_sdk(
             f"Metadata-Version: 2.4\nName: {package.name}\nVersion: {package.wheel_version}\n"
             f"Summary: Unofficial {sdk.commands[0]} toolchain for {system}\n"
             f"License-Expression: {package.license}\n{license_fields}"
-            f"Project-URL: Upstream archive, {sdk.url}\n"
+            + upstream_link(package, sdk.url)
         )
         metadata += (
             description(package)
@@ -322,6 +179,8 @@ def render_sdk(
             manifest["runtime"] = package.runtime.manifest()
         if package.readme is not None:
             manifest["readme"] = package.readme
+        if package.release_url is not None:
+            manifest["release_url"] = package.release_url
         writer.add(f"{info}/METADATA", metadata.encode())
         writer.add(
             f"{info}/WHEEL",

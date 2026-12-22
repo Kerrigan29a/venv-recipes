@@ -17,9 +17,10 @@ from urllib.response import addinfourl
 
 from wheel_recipes import Asset, LicenseSection, Package, Pin
 from wheel_recipes.archives import zstd_module
-from wheel_recipes.build import build, record
+from wheel_recipes.build import build
 from wheel_recipes.sources import MIB, digest, license_excerpt, lookup, members
 from wheel_recipes.verify import verify
+from wheel_recipes.wheel import record
 
 PLATFORM = "macosx_13_0_x86_64"
 BASE = "https://github.com/acme/demo/releases/download/v1.2.3/"

@@ -6,6 +6,8 @@ Use a short directory name beginning with a lower-case letter, followed by lower
 
 Choose a [distribution name](https://docs.pypi.org/project-management/choosing-a-name/) that describes what the user installs. For example, `demo-binary` can ship a single executable and `demo-toolchain` a complete SDK. The name also determines the cleanup command and private storage directory for wrapped tools. Renaming a distribution changes its [runtime digest](security.md#approve-the-launcher).
 
+Set `release_url` to an HTTPS page for the whole upstream version, including every platform. PyPI [uses metadata from the first uploaded file](https://docs.pypi.org/api/json/). Every wheel should show the same **Upstream release** link. Exact archive URLs remain in the evidence. Older recipes without this field retain their original per-file metadata for reproducibility.
+
 ## Command wheels
 
 This illustrative definition needs a real release URL and an independently verified digest before use.
@@ -46,6 +48,38 @@ An `SDK(url, root, commands, sha256)` describes a complete toolchain from a ZIP,
 Windows SDKs require `runtime=Runtime(...)`. The builder looks up `bin/compiler.exe` for `compiler` and creates a console entry point named `compiler`. List only the commands available on each platform. Other files stay inside the SDK. On Unix, each declared command must have its executable bit set.
 
 The generator copies internal tar links as files, normalizes modes to 0644 or 0755, and rejects unsafe paths, duplicates, dangling links, cycles, ZIP links and special files. It limits each input to 1 GiB, the expanded tree to 6 GiB and the wheel to 2 GiB. Allow space for reconstruction during verification. Different DEFLATE implementations can produce different wheel bytes.
+
+## SDK downloaders
+
+Choose a name such as `demo-downloader` when the package fetches the SDK on first use. Start with a `Package` containing fixed `SDK` targets, a `release_url`, a `Runtime` and an adjacent README. Review the upstream hashes independently. For each target, obtain the archive and measure the installation without running any of its programs.
+
+```bash
+wheel-recipes fetch recipes/demo --platform linux_x86_64 --out-dir inputs
+wheel-recipes sdk-hash recipes/demo --platform linux_x86_64 --from-dir inputs
+```
+
+Add a `downloader` argument to the package. Import `Downloader` from `wheel_recipes`. Supply the measured SHA-256 for each tag. List only the exact additional HTTPS hosts the producer uses for redirects. Leave the tuple empty for direct downloads.
+
+```python
+downloader = Downloader(
+    receipts={"linux_x86_64": approved_receipt_sha256},
+    redirect_hosts=("assets.example.org",),
+)
+```
+
+Each OS and CPU must select a single SDK. The installer understands fixed macOS, generic Linux and Windows targets. Confirm the minimum OS and runtime libraries yourself. An unsupported system can install the Python wheel and will fail before downloading an SDK. Document the version, supported hosts, first-use network and disk requirements, the `-fetch` and `-clean` commands and [verification options](security.md#verify-a-downloader).
+
+```bash
+wheel-recipes downloader-hash recipes/demo
+# Copy the reviewed manifest digest into the README's --manifest-sha256 argument.
+wheel-recipes build recipes/demo --downloader --out-dir dist/new
+```
+
+Commit an adjacent `requirements.txt` whose first line is `demo-downloader==1.2.3 --hash=sha256:<wheel-digest>`. Use the printed wheel SHA-256 after reproducing the wheel independently. Pin any decoder versions and include approved hashes of the supported dependency wheels on subsequent lines. Keep this file outside the wheel to avoid a circular hash. Update it when any wheel input changes. The catalog checks the approved wheel digest again before uploading.
+
+The public release contains one `py3-none-any` wheel. The SDKs remain available for local bundled builds with `--platform` or `--all`. A downloader builds offline without an SDK once the receipt hashes are recorded. Release preparation checks every archive and recomputes every receipt.
+
+Interactive progress goes to standard error. Use `WHEEL_RECIPES_PROGRESS=off` to silence it. On Python 3.12+ with an independently installed and trusted `ansi_footer` module, `WHEEL_RECIPES_PROGRESS=ansi-footer` enables a live footer. This setting opts into running that module. The downloader never installs a renderer and uses plain progress when it is absent. Redirected streams receive no progress output.
 
 ## Upstream archives
 
@@ -128,7 +162,7 @@ uv pip install --python .venv/bin/python .
   --platform "${PLATFORM:?}" --out-dir "dist/$PROJECT"
 ```
 
-For tar.zst inputs on Python 3.11–3.13, install the optional decoder with `uv pip install --python .venv/bin/python '.[zstd]'` before building. Python 3.14 and later use [`compression.zstd`](https://docs.python.org/3/library/compression.zstd.html) when available. Choose the upstream format that best fits the recipe. See [Adding an archive format](development.md#adding-an-archive-format) for other decoders. Only the build and verification environment needs to read upstream archives.
+For tar.zst inputs on Python 3.11–3.13, install the optional decoder with `uv pip install --python .venv/bin/python '.[zstd]'` before building. Python 3.14 and later use [`compression.zstd`](https://docs.python.org/3/library/compression.zstd.html) when available. Choose the upstream format that best fits the recipe. See [Adding an archive format](development.md#adding-an-archive-format) for other decoders. A downloader also needs the decoder in the user's environment and declares it in the wheel metadata.
 
 ## Verify a build
 
@@ -153,4 +187,4 @@ See [verification](security.md) for trust inputs, [publishing](publishing.md) fo
 - Test each advertised [platform tag](https://packaging.python.org/en/latest/specifications/platform-compatibility-tags/) on the minimum supported OS. The generator cannot certify compatibility.
 - Separate build and verification from publication credentials. Review each recipe before merging. If you run your own catalog, [choose how GitHub Actions authenticates](own-catalog.md). Check the producer's archive evidence separately.
 - Document the upstream URL, signer, recipe revision, archive, executable and final wheel digests outside the wheel. Provide update history and a security contact.
-- Place a notice next to the install command on each package page. Identify the unofficial redistribution, explain that upstream verification is optional and link to the verification instructions for that release.
+- Place a notice next to the install command on each package page. Identify the unofficial package, distinguish automatic checks from optional ones and link to verification instructions for that release.

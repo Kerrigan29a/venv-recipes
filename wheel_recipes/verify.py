@@ -9,9 +9,10 @@ from pathlib import Path
 from typing import IO, Any
 
 from . import SDK, Asset, LicenseSection, Package, Pin, Runtime, filename, require
+from ._sdk_tree import MAX_ENTRIES
 from .build import render
 from .runtime import module_name
-from .sdk import MAX_ENTRIES, MAX_OUTPUT, render_sdk
+from .sdk import MAX_OUTPUT, render_sdk
 from .sources import (
     MAX_ARCHIVE,
     MAX_EVIDENCE,
@@ -117,7 +118,7 @@ def read_evidence(
                 check(source, plugin_hash, "plugin.py")
                 plugin = source.decode("utf-8")
             runtime = Runtime(**settings, plugin=plugin)
-            if runtime.digest(name) != runtime_sha256:
+            if runtime.digest(name, doc.get("release_url")) != runtime_sha256:
                 raise ValueError("Runtime differs from the external reference")
         elif runtime_sha256 is not None:
             raise ValueError("Expected a runtime declaration")
@@ -164,6 +165,7 @@ def verify_sdk(
         revision=doc["revision"],
         readme=readme if readme is not None else doc.get("readme"),
         runtime=runtime,
+        release_url=doc.get("release_url"),
     )
     with tempfile.TemporaryFile() as output:
         name, expected = render_sdk(package, tag, archive.parent, output)
@@ -228,6 +230,7 @@ def verify(
         revision=doc["revision"],
         readme=readme if readme is not None else doc.get("readme"),
         runtime=runtime,
+        release_url=doc.get("release_url"),
     )
     if identity is not None:
         if not identity or not release:

@@ -1,40 +1,26 @@
 """Produce deterministic wheels for single executables and toolchains."""
 
-import base64
-import csv
-import hashlib
-import io
 import json
-import zipfile
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import asdict, replace
 from pathlib import Path
 
 from . import SDK, Asset, Package, filename
 from .archives import tar_reader
+from .downloader import render_downloader
 from .platforms import native_tag
-from .runtime import description, runtime_files
+from .runtime import description, runtime_files, upstream_link
 from .sdk import build_sdk
 from .sources import (
     MAX_ARCHIVE,
     MAX_EVIDENCE,
-    MAX_WHEEL,
     archive_pin,
     check,
     digest,
     fetch,
     members,
 )
-
-
-def record(files: Mapping[str, bytes], path: str) -> bytes:
-    output = io.StringIO(newline="")
-    writer = csv.writer(output)
-    for name, data in files.items():
-        value = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=")
-        writer.writerow((name, "sha256=" + value.decode(), len(data)))
-    writer.writerow((path, "", ""))
-    return output.getvalue().encode()
+from .wheel import pack
 
 
 def render(
@@ -93,11 +79,13 @@ def render(
         manifest.update(schema=5, runtime=package.runtime.manifest())
     if package.readme is not None:
         manifest["readme"] = package.readme
+    if package.release_url is not None:
+        manifest["release_url"] = package.release_url
     metadata = (
         f"Metadata-Version: 2.4\nName: {package.name}\nVersion: {package.wheel_version}\n"
         f"Summary: Unofficial binary distribution of {asset.command}\n"
         f"License-Expression: {package.license}\nLicense-File: LICENSE\n"
-        f"Project-URL: Upstream archive, {pin.url}\n"
+        + upstream_link(package, pin.url)
     )
     metadata += (
         description(package)
@@ -126,20 +114,7 @@ def render(
         files[f"{info}/upstream.sha256"] = checksums
     if signature is not None:
         files[f"{info}/upstream.sigstore.json"] = signature
-    record_path = f"{info}/RECORD"
-    files[record_path] = record(files, record_path)
-
-    # Stored bytes and fixed timestamps avoid differences between zlib versions.
-    output = io.BytesIO()
-    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_STORED) as z:
-        for path, data in files.items():
-            entry = zipfile.ZipInfo(path, date_time=(1980, 1, 1, 0, 0, 0))
-            entry.create_system = 3
-            entry.external_attr = (0o100755 if path == command else 0o100644) << 16
-            z.writestr(entry, data)
-    if output.tell() > MAX_WHEEL:
-        raise ValueError("Wheel exceeds the size limit of this prototype")
-    return f"{stem}-{tag}.whl", output.getvalue()
+    return f"{stem}-{tag}.whl", pack(files, info, command)
 
 
 def native_package(package: Package, selector: str) -> Package:
@@ -148,13 +123,24 @@ def native_package(package: Package, selector: str) -> Package:
         raise ValueError(f"Unknown archive selector: {selector}")
     tag = native_tag(selector)
     return replace(
-        package, targets={tag: package.archives[selector]}, archives={}, local_only=True
+        package,
+        targets={tag: package.archives[selector]},
+        archives={},
+        local_only=True,
+        downloader=None,
     )
 
 
 def build(
     package: Package, platforms: Sequence[str], directory: Path | None, output: Path
 ) -> Iterator[tuple[Path, str]]:
+    if list(platforms) == ["any"]:
+        name, wheel = render_downloader(package)
+        output.mkdir(parents=True, exist_ok=True)
+        with (output / name).open("xb") as file:
+            file.write(wheel)
+        yield output / name, digest(wheel)
+        return
     if any(tag in package.archives for tag in platforms):
         raise ValueError("Use fetch --platform or build --native for an archive")
     if not platforms or any(tag not in package.targets for tag in platforms):

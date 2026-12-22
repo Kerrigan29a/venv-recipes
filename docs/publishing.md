@@ -7,7 +7,7 @@ To set up another repository or use per-project Trusted Publishing, follow [Run 
 ## Prepare the pull request
 
 1. Edit `recipe.py`, `plugin.py` or `README.md` under `recipes/<directory>/`. The [planner](../scripts/release.py) compares both endpoints of the push. Renames select the new path. Deleting a recipe leaves published versions in place.
-2. Check the [release checklist](recipes.md#release-checklist). Update the version and hashes for a new upstream release. Refresh the [runtime digest](security.md#approve-the-launcher) after changes to the distribution name, runtime settings or plugin.
+2. Check the [release checklist](recipes.md#release-checklist). Update the version and hashes for a new upstream release. Refresh the [runtime digest](security.md#approve-the-launcher) after changing the distribution name, release URL, runtime settings or plugin. For [downloaders](recipes.md#sdk-downloaders), also review the receipt hashes, manifest and adjacent `requirements.txt`.
 3. For changes to the bytes of an existing release, increment `revision`. For example, `revision=1` makes `1.2.3.post1`. The package README is part of the wheel. If a change to the shared generator affects wheels, bump the affected recipes explicitly.
 4. Review the pull request and merge it. Follow **Actions → Check and publish changed recipes**. Check the package page on each index after its first successful upload.
 
@@ -24,6 +24,8 @@ To set up another repository or use per-project Trusted Publishing, follow [Run 
 GitHub must report a [merged pull request associated with the push tip](https://docs.github.com/en/rest/commits/commits#list-pull-requests-associated-with-a-commit) for this repository and base branch `main`, with exactly that merge SHA. An unmatched push stays a preview. A failed API call stops the run. The generator and local `dist/` directory stay out of uploads.
 
 ## What the workflow checks
+
+For an SDK downloader the plan lists only `any`. Preparation uses the runtime's HTTPS and redirect policy to read each archive once. It checks the archive SHA-256 before decoding, measures the SDK in a stream, verifies its receipt and discards the temporary file. No upstream executable runs. Inspection requires the pure Python wheel to match a reviewed hash committed under `recipes/`. The dependency wheels and SDKs stay out of the upload.
 
 1. [Preparation](../.github/workflows/publish.yml) checks upstream pins and reconstructs every eligible wheel without either index credential. All selected builds must finish successfully and provide artifacts from the current attempt.
 2. [Inspection](../scripts/catalog.py) reads each artifact by ID on a fresh runner. It checks filenames, project and version metadata, upload sizes and SHA-256 digests, then compares both [index release records](https://docs.pypi.org/api/json/). Each distribution proceeds independently after preparation.

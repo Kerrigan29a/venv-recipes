@@ -109,6 +109,24 @@ class SDK:
 
 
 @dataclass(frozen=True)
+class Downloader:
+    """Publish a Python bootstrapper for pinned SDKs instead of bundling them."""
+
+    receipts: Mapping[str, str]
+    redirect_hosts: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.receipts, Mapping):
+            raise ValueError("Expected receipt hashes by platform")
+        for value in self.receipts.values():
+            require("[0-9a-f]{64}", value, "receipt SHA-256")
+        if not isinstance(self.redirect_hosts, tuple):
+            raise ValueError("Expected a tuple of allowed redirect hosts")
+        for host in self.redirect_hosts:
+            require(r"[a-z0-9]+(?:[.-][a-z0-9]+)*", host, "redirect host")
+
+
+@dataclass(frozen=True)
 class Package:
     name: str
     version: str
@@ -121,6 +139,8 @@ class Package:
     readme: str | None = None
     local_only: bool = False
     archives: Mapping[str, Asset | SDK] = field(default_factory=dict)
+    release_url: str | None = None
+    downloader: Downloader | None = None
 
     def __post_init__(self) -> None:
         require(r"[a-z0-9]+(-[a-z0-9]+)*", self.name, "distribution name")
@@ -140,6 +160,28 @@ class Package:
             )
         if type(self.local_only) is not bool:
             raise ValueError("Expected a boolean local_only flag")
+        if self.release_url is not None:
+            require(
+                r"https://[a-zA-Z0-9.-]+/[a-zA-Z0-9._+/#~-]*",
+                self.release_url,
+                "release URL",
+            )
+        if self.downloader is not None:
+            if not isinstance(self.downloader, Downloader):
+                raise ValueError("Expected a Downloader declaration")
+            if not self.runtime or not self.release_url:
+                raise ValueError("Downloaders require a runtime and release URL")
+            if not self.targets or not all(
+                isinstance(target, SDK) for target in self.targets.values()
+            ):
+                raise ValueError("Downloaders require pinned SDK targets")
+            if self.downloader.receipts.keys() != self.targets.keys():
+                raise ValueError("Each SDK target needs a receipt digest")
+            for target in self.targets.values():
+                if isinstance(target, SDK) and f"{self.name}-fetch" in map(
+                    str.casefold, target.commands
+                ):
+                    raise ValueError("Command conflicts with download entry point")
         if self.checksums is not None and not isinstance(self.checksums, Pin):
             raise ValueError("Expected a Pin for checksums")
         if self.signature is not None and (
@@ -186,4 +228,6 @@ class Package:
 
     @property
     def runtime_sha256(self) -> str | None:
-        return self.runtime.digest(self.name) if self.runtime else None
+        return (
+            self.runtime.digest(self.name, self.release_url) if self.runtime else None
+        )
