@@ -11,11 +11,11 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from wheel_recipes import Package, Runtime, read_plugin
-from wheel_recipes.build import build
-from wheel_recipes.loader import load
-from wheel_recipes.sources import digest
-from wheel_recipes.verify import verify
+from venv_recipes import Package, Runtime, read_plugin
+from venv_recipes.build import build
+from venv_recipes.loader import load
+from venv_recipes.sources import digest
+from venv_recipes.verify import verify
 
 
 class PluginTests(unittest.TestCase):
@@ -32,7 +32,7 @@ class PluginTests(unittest.TestCase):
         self.directory.mkdir()
         self.recipe = self.directory / "recipe.py"
         self.recipe.write_text(
-            "from wheel_recipes import Asset, Package, Runtime, read_plugin\n"
+            "from venv_recipes import Asset, Package, Runtime, read_plugin\n"
             f"asset = Asset('https://example.org/sample.zip', 'bin/sample', 'LICENSE', {self.sha!r})\n"
             "recipe = Package('local-sample', '1.0', 'MIT', {'linux_x86_64': asset}, "
             "runtime=Runtime(variables={'SAMPLE': 'private'}, plugin=read_plugin(__file__)))\n"
@@ -64,7 +64,7 @@ class PluginTests(unittest.TestCase):
                 sys.executable,
                 "-B",
                 "-m",
-                "wheel_recipes",
+                "venv_recipes",
                 "runtime-hash",
                 str(self.directory),
             ],
@@ -88,7 +88,7 @@ class PluginTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "runtime-sha256"):
             verify(wheel, self.archive, "bin/sample", sha256=self.sha)
         with zipfile.ZipFile(wheel) as z:
-            self.assertIn("_wheel_recipes_local_sample/plugin.py", z.namelist())
+            self.assertIn("_venv_recipes_local_sample/plugin.py", z.namelist())
             self.assertFalse(any(path.endswith("/recipe.py") for path in z.namelist()))
 
     def test_changed_plugin_settings_or_removed_launcher_cannot_reuse_pin(self) -> None:
@@ -120,7 +120,7 @@ class PluginTests(unittest.TestCase):
         wheel = self.generate(self.package)
         with zipfile.ZipFile(wheel) as z:
             files = {path: z.read(path) for path in z.namelist()}
-        files["_wheel_recipes_local_sample/plugin.py"] += b"\n# modified"
+        files["_venv_recipes_local_sample/plugin.py"] += b"\n# modified"
         with zipfile.ZipFile(wheel, "w") as z:
             for path, data in files.items():
                 z.writestr(path, data)
@@ -143,12 +143,12 @@ class PluginTests(unittest.TestCase):
         def run(entry: str, *args: str) -> subprocess.CompletedProcess[str]:
             code = (
                 f"import sys; sys.prefix={str(self.root)!r}; sys.path.insert(0, {str(wheel)!r}); "
-                f"from _wheel_recipes_local_sample import {entry}; sys.exit({entry}())"
+                f"from _venv_recipes_local_sample import {entry}; sys.exit({entry}())"
             )
             return subprocess.run(
                 [sys.executable, "-B", "-c", code, *args],
                 cwd=self.root,
-                env={**os.environ, "WHEEL_RECIPES_USE_SYSTEM": "0"},
+                env={**os.environ, "VENV_RECIPES_USE_SYSTEM": "0"},
                 capture_output=True,
                 text=True,
             )

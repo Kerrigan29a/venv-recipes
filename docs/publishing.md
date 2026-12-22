@@ -7,7 +7,7 @@ To set up another repository or use per-project Trusted Publishing, follow [Run 
 ## Prepare the pull request
 
 1. Edit `recipe.py`, `plugin.py` or `README.md` under `recipes/<directory>/`. The [planner](../scripts/release.py) compares both endpoints of the push. Renames select the new path. Deleting a recipe leaves published versions in place.
-2. Check the [release checklist](recipes.md#release-checklist). Update the version and hashes for a new upstream release. Refresh the [runtime digest](security.md#approve-the-launcher) after changing the distribution name, release URL, runtime settings or plugin. For [downloaders](recipes.md#sdk-downloaders), also review the receipt hashes, manifest and adjacent `requirements.txt`.
+2. Check the [release checklist](recipes.md#release-checklist). For a new bundled upstream release, update the version and hashes. Refresh the [runtime digest](security.md#approve-the-launcher) after changing the distribution name, release URL, runtime settings or plugin. For [managers](recipes.md#sdk-managers), review the source, templates, manifest and adjacent `requirements.txt`. A manager release changes the Python distribution. New SDK versions are discovered at runtime.
 3. For changes to the bytes of an existing release, increment `revision`. For example, `revision=1` makes `1.2.3.post1`. The package README is part of the wheel. If a change to the shared generator affects wheels, bump the affected recipes explicitly.
 4. Review the pull request and merge it. Follow **Actions → Check and publish changed recipes**. Check the package page on each index after its first successful upload.
 
@@ -25,7 +25,7 @@ GitHub must report a [merged pull request associated with the push tip](https://
 
 ## What the workflow checks
 
-For an SDK downloader the plan lists only `any`. Preparation uses the runtime's HTTPS and redirect policy to read each archive once. It checks the archive SHA-256 before decoding, measures the SDK in a stream, verifies its receipt and discards the temporary file. No upstream executable runs. Inspection requires the pure Python wheel to match a reviewed hash committed under `recipes/`. The dependency wheels and SDKs stay out of the upload.
+For an SDK manager the plan lists only `any`. Preparation resolves the current stable release once and uses the runtime's HTTPS and redirect policy to read each target archive. It checks the published SHA-256 before decoding, measures the SDK in a stream, logs the receipt digest and discards the temporary archive. No upstream executable runs. Inspection requires the pure Python wheel to match a reviewed hash committed under `recipes/`. The dependency wheels and SDKs stay out of the upload.
 
 1. [Preparation](../.github/workflows/publish.yml) checks upstream pins and reconstructs every eligible wheel without either index credential. All selected builds must finish successfully and provide artifacts from the current attempt.
 2. [Inspection](../scripts/catalog.py) reads each artifact by ID on a fresh runner. It checks filenames, project and version metadata, upload sizes and SHA-256 digests, then compares both [index release records](https://docs.pypi.org/api/json/). Each distribution proceeds independently after preparation.
@@ -42,6 +42,6 @@ If the fix changes the workflow itself, a rerun of an old commit still uses its 
 
 ## Local targets
 
-The [platform policy](../wheel_recipes/platforms.py) applies the same allowlist during planning and inspection. [Warehouse](https://github.com/pypi/warehouse/blob/main/warehouse/utils/wheel.py) accepts `linux_armv6l` and `linux_armv7l` alongside supported manylinux and musllinux tags. Generic tags such as `linux_x86_64` stay local. Establish a compatible baseline before claiming [manylinux support](https://peps.python.org/pep-0600/). [Archive selectors and host-specific builds](recipes.md#upstream-archives) stay outside the release plan.
+The [platform policy](../venv_recipes/platforms.py) applies the same allowlist during planning and inspection. [Warehouse](https://github.com/pypi/warehouse/blob/main/warehouse/utils/wheel.py) accepts `linux_armv6l` and `linux_armv7l` alongside supported manylinux and musllinux tags. Generic tags such as `linux_x86_64` stay local. Establish a compatible baseline before claiming [manylinux support](https://peps.python.org/pep-0600/). [Archive selectors and host-specific builds](recipes.md#upstream-archives) stay outside the release plan.
 
 Set `local_only=True` when redistribution or the [default file size limit](https://docs.pypi.org/project-management/storage-limits/) prevents upload. The planner reports skipped wheel targets. A release tag without any eligible target fails.

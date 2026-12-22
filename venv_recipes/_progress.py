@@ -16,7 +16,7 @@ class Progress:
 
     def __init__(self) -> None:
         self.stream = sys.stderr
-        self.mode = os.environ.get("WHEEL_RECIPES_PROGRESS", "plain")
+        self.mode = os.environ.get("VENV_RECIPES_PROGRESS", "plain")
         self.enabled = bool(
             self.stream
             and self.stream.isatty()

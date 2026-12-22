@@ -1,69 +1,96 @@
-# Lean 4 and Lake · lean4-downloader
+# Lean 4 and Lake · venv-lean4
 
-Unofficial Python launcher for [Lean 4.37.1](https://github.com/leanprover/lean4/releases/tag/v4.37.1). The small Python wheel contains the downloader and launchers. **First use downloads a 661–700 MB SDK** from the Lean project's GitHub release. Allow several GB of free space for the archive and extracted SDK together. On macOS Intel the installed SDK takes about 3.5 GB.
+This unofficial package manages [Lean 4 releases](https://github.com/leanprover/lean4/releases) inside one virtual environment. The Python wheel contains the manager and launchers. **The first invocation of a tool downloads the latest stable SDK**, unless you select a version first. The environment keeps that selection until you explicitly change it.
 
-## Install in a virtual environment
+## Install the local preview
+
+This pilot is currently available from a reviewed checkout only. Use a new environment with Python 3.14 and its standard Zstandard decoder. These commands build one small manager wheel without downloading the SDK.
 
 ```bash
+python3.14 -m venv_recipes build recipes/lean --manager --out-dir dist/new
 uv venv --python 3.14 .venv
 source .venv/bin/activate
-uv pip install --only-binary=:all: lean4-downloader==4.37.1
+uv --no-config --offline pip install --no-index --only-binary=:all: --require-hashes \
+  --find-links dist/new -r recipes/lean/requirements.txt
 lean --version
 lake --version
 ```
 
-On Windows activate with `.venv\Scripts\Activate.ps1` in PowerShell. You can also install with `python -m pip install --only-binary=:all: lean4-downloader==4.37.1`. A Python build with the standard library Zstandard decoder (3.14+) avoids an extra dependency. Python 3.9–3.13 use a pinned `backports.zstd` wheel. Prefer a [maintained Python version](https://devguide.python.org/versions/).
+On Windows use `.venv\Scripts\Activate.ps1` in PowerShell. Python 3.9 also needs `backports.zstd==1.3.0`. Python 3.10–3.13 need `backports.zstd==1.9.0`. Verify those dependencies separately if you use them. The Python package version identifies the manager. It does not pin Lean.
 
-Installing by name trusts the Python package. To check the downloader **before** running its code, use a fresh environment and a [requirements file](https://github.com/Kerrigan29a/wheel-recipes/blob/main/recipes/lean/requirements.txt) from a reviewed Git commit matching this release. Save the approved file locally and use `uv pip install --only-binary=:all: --require-hashes -r requirements.txt` in place of the install command above.
+## Choose a version
 
-## What runs
+Run these commands in the activated environment. Listing and inspecting releases do not install an SDK.
 
-This package uses a fixed SDK without Elan. It ignores the project's `lean-toolchain` selection. Check compatibility before building. All supported hosts get `lean`, `lake`, `leanc` and `leanchecker`. The `leanmake` command requires Unix. The launcher selects the OS and CPU seen by Python.
+| Command | Result |
+|---|---|
+| `venv-lean4 list` | List stable releases. Mark the latest, the active version and archives that need an independent SHA-256. |
+| `venv-lean4 list --all` | Include release candidates and earlier previews. |
+| `venv-lean4 list --installed` | Show installed versions offline. An asterisk marks the active one. |
+| `venv-lean4 info 4.37.1` | Show the expected archive digest and URL for this host. Omit the version to inspect the latest stable release. |
+| `venv-lean4 use 4.37.1` | Install or switch to an exact release. A previously installed SDK can be selected offline. |
+| `venv-lean4 use stable` | Ask the upstream project for its current stable release and select it after verification. |
+| `venv-lean4 current` | Print the active upstream tag without the leading `v`. |
+| `venv-lean4 check` | Verify every installed file in the selected SDK. Use `--jobs 1` for a sequential check. |
 
-| Host | Official archive | Size |
+The manager follows the [upstream latest release](https://github.com/leanprover/lean4/releases/latest). It rejects a draft or prerelease as the default. To use a prerelease, specify its exact version. A failed installation leaves the previous selection active. The manager does not read a project's `lean-toolchain` file or invoke Elan. Check project requirements before running project code.
+
+For a reproducible installation, use an exact version and an approved SHA-256 or SDK lock. The launcher checks the local receipt and selected executable on each invocation. Set `VENV_RECIPES_VERIFY_SDK=1` to read the entire SDK, including libraries, on every launch.
+
+## Verify or repeat the SDK installation
+
+The manager checks the complete archive against the SHA-256 in the [official release metadata](https://api.github.com/repos/leanprover/lean4/releases/latest) before extraction. It selects a specific filename under the requested release tag. The upstream server provides both the hash and the download, so a compromised release could satisfy that check.
+
+Use `venv-lean4 use 4.37.1 --sha256 "$APPROVED_SHA256"` for an additional independent pin. A published digest must agree with it. An old release with a missing digest requires an independent pin. If no suitable archive exists, installation stops.
+
+```bash
+venv-lean4 lock > lean-sdk.lock.json
+venv-lean4 check --lock lean-sdk.lock.json
+```
+
+The first command verifies the installed SDK and prints a platform-specific lock. Protect that file outside the environment. It records a previous observation. For stronger first-use assurance, [derive the lock independently](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/security.md#verify-the-sdk) using a trusted verifier and a verified official archive.
+
+In a fresh environment on the same platform, `venv-lean4 use --lock lean-sdk.lock.json` downloads only the approved SDK and requires the expected installation digest. Add `--archive PATH` to work entirely offline. Another offline option is `venv-lean4 use 4.37.1 --archive PATH --sha256 "$APPROVED_SHA256"`. With an explicit archive and digest, you supply the trust decision.
+
+Use `VENV_RECIPES_OFFLINE=1` to disable network access by the manager. Lake, Lean and project code can still access the network. The GitHub API can rate-limit discovery. Existing SDKs continue to work. Progress appears on interactive standard error. Use `VENV_RECIPES_PROGRESS=off` to hide it or `ansi-footer` to opt into an independently trusted `ansi_footer` module on Python 3.12+.
+
+## Compatibility and size
+
+The SDK must support the host and its system libraries. The manager selects the OS and CPU seen by Python. The macOS 13 minimum is provisional. For scale, the [4.37.1 release](https://github.com/leanprover/lean4/releases/tag/v4.37.1) has these compressed sizes.
+
+| Host | Archive suffix | Download |
 |---|---|---:|
-| macOS 13+ Intel | `lean-4.37.1-darwin.tar.zst` | 700.3 MB |
-| macOS 13+ Apple silicon | `lean-4.37.1-darwin_aarch64.tar.zst` | 690.2 MB |
-| Linux x86-64 | `lean-4.37.1-linux.tar.zst` | 661.2 MB |
-| Linux ARM64 | `lean-4.37.1-linux_aarch64.tar.zst` | 663.4 MB |
-| Windows x86-64 | `lean-4.37.1-windows.tar.zst` | 688.2 MB |
+| macOS Intel | `darwin.tar.zst` | 700.3 MB |
+| macOS Apple silicon | `darwin_aarch64.tar.zst` | 690.2 MB |
+| Linux x86-64 | `linux.tar.zst` | 661.2 MB |
+| Linux ARM64 | `linux_aarch64.tar.zst` | 663.4 MB |
+| Windows x86-64 | `windows.tar.zst` | 688.2 MB |
 
-The host list describes archive selection. The SDK still needs compatible system libraries. The macOS minimum is provisional. No SDK is downloaded during `pip` or `uv` installation.
+Allow space for the archive and unpacked SDK at the same time. On macOS Intel the 4.37.1 SDK uses about 3.5 GB after installation. Multiple versions occupy separate directories.
 
-## Check the SDK
-
-```bash
-lean4-downloader-fetch --info
-lean4-downloader-fetch
-lean4-downloader-fetch --check
-```
-
-The first command prints the selected archive's SHA-256 and URL without fetching it. Compare them with the `digest` and `browser_download_url` fields in the [official release data](https://api.github.com/repos/leanprover/lean4/releases/tags/v4.37.1). The second prepares the SDK without running Lean. You can skip it and let the first tool invocation prepare the SDK. To use an existing archive instead, run `lean4-downloader-fetch --archive PATH` before the first launch.
-
-The downloader checks the whole archive against the [recipe's fixed hash](https://github.com/Kerrigan29a/wheel-recipes/blob/main/recipes/lean/recipe.py) before decompressing. It checks the resulting files against a second pinned digest before making them available. Subsequent launches verify the installation receipt and selected executable. The last command checks all installed files, including libraries. Set `WHEEL_RECIPES_VERIFY_SDK=1` to perform that full check at every launch. The checks depend on a trusted Python environment and downloader.
-
-Set `WHEEL_RECIPES_OFFLINE=1` to forbid automatic downloads. Lake and project code can still access the network. Interactive progress goes to standard error. Use `WHEEL_RECIPES_PROGRESS=off` to hide it.
-
-## Reproduce the downloader offline
-
-Use a trusted copy of [Wheel Recipes](https://github.com/Kerrigan29a/wheel-recipes/blob/main/docs/security.md#verify-a-downloader) from the matching release commit and a separately approved manifest digest. This example assumes that you have already downloaded the Python wheel. A digest copied from an untrusted package page cannot authenticate that package.
-
-```bash
-python3.14 -m wheel_recipes verify-downloader lean4_downloader-4.37.1-py3-none-any.whl \
-  --manifest-sha256 cdc048e64ab7f3d755c7966c6b2c0f625630c07d1ca816ef7577f66eaf5b4990 \
-  --readme recipes/lean/README.md --requirements verified.txt
-```
-
-The verifier reconstructs the complete wheel without importing the received package or [Lake plugin](https://github.com/Kerrigan29a/wheel-recipes/blob/main/recipes/lean/plugin.py). The manifest binds the version, archive URLs and hashes, installation receipts, redirects, launcher policy and plugin hash. You can also [build a bundled SDK wheel locally](https://github.com/Kerrigan29a/wheel-recipes/blob/main/docs/recipes.md#build-locally).
+The launchers expose `lean`, `lake` and `leanc`. The `leanmake` command requires Unix. The [built-in `leanchecker`](https://github.com/leanprover/lean4checker#readme) requires the 4.28.0 series or later. Some older releases reuse filenames. For example, [4.20.1](https://github.com/leanprover/lean4/releases/tag/v4.20.1) uses a 4.20.0 filename. On macOS Intel, `lean --version` also reported 4.20.0, with the correct 4.20.1 commit `b02228b03f65`. Check the tag and digest in the lock.
 
 ## Storage and cleanup
 
-The SDK stays under `<venv>/var/wheel-recipes/lean4-downloader/sdk/`. The archive is temporary. The launcher redirects [Lake configuration and caches](https://lean-lang.org/doc/reference/latest/Build-Tools-and-Distribution/Lake/), Mathlib cache and Elan home to `config/lake.toml`, `cache/lake`, `cache/mathlib` and `data/elan` under `<venv>/var/wheel-recipes/lean4-downloader/`. Ordinary paths include `~/.lake/config.toml`, `~/.cache/lake`, `~/.cache/mathlib` and `~/.elan`. Set `WHEEL_RECIPES_USE_SYSTEM=1` to use ordinary settings without tracking project outputs. The SDK still lives in the virtual environment.
+Private state lives under `<venv>/var/venv-recipes/venv-lean4/`. The `active` file selects a directory under `versions/`. Each version holds its SDK, receipt and lock. The manager discards the temporary archive after installation. The launcher redirects [Lake configuration and caches](https://lean-lang.org/doc/reference/latest/Build-Tools-and-Distribution/Lake/), Mathlib cache and Elan home to `config/lake.toml`, `cache/lake`, `cache/mathlib` and `data/elan`. Ordinary paths include `~/.lake/config.toml`, `~/.cache/lake`, `~/.cache/mathlib` and `~/.elan`. Set `VENV_RECIPES_USE_SYSTEM=1` to use ordinary settings without tracking project outputs. The SDK stays inside the virtual environment.
 
 Stop running tools before cleanup. Each command previews changes. Add `--apply` to remove the listed files.
 
-- Run `lean4-downloader-clean --project .` **first**, in the directory used for `lake`. It identifies recorded, unchanged outputs under `.lake/build` and `.lake/config`. Existing or edited files, dependency checkouts in `.lake/packages`, manifests, custom output paths and user code outputs can remain. New directories are removed only if empty.
-- Run `lean4-downloader-clean` for caches and temporary files.
-- Run `lean4-downloader-clean --all` to preview removal of every downloaded SDK, private configuration, credentials and inventories. Use `lean4-downloader-clean --all --apply` before uninstalling the wheel if you want to delete that state. Removing the entire virtual environment also removes it. Uninstalling the Python package alone leaves the SDK behind.
+- Run `venv-lean4-clean --project .` **first**, in the directory used for `lake`. It identifies recorded, unchanged outputs under `.lake/build` and `.lake/config`. Existing or edited files, dependencies under `.lake/packages`, manifests, custom output paths and user code outputs can remain. New directories are removed only if empty.
+- Run `venv-lean4 remove 4.37.0` to preview removing one inactive SDK.
+- Run `venv-lean4-clean` for caches and temporary files.
+- Run `venv-lean4-clean --all` to preview removing every SDK, private configuration, credentials and inventories. Apply before uninstalling the wheel to delete that state. Removing the entire environment removes it too. Uninstalling the Python wheel alone leaves SDKs behind.
 
-See [storage and cleanup limits](https://github.com/Kerrigan29a/wheel-recipes/blob/main/docs/storage.md). A virtual environment does not sandbox Lean, Lake or project code.
+Use a fresh environment. The retired TestPyPI preview used a different name and storage layout. See the [storage limits](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/storage.md). A virtual environment does not sandbox Lean, Lake or project code.
+
+## Reproduce the manager offline
+
+Use a trusted copy of [Venv Recipes](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/security.md#verify-a-manager) from the matching release commit and a separately approved manifest digest. A digest copied from an untrusted package page cannot authenticate that package.
+
+```bash
+python3.14 -m venv_recipes verify-manager venv_lean4-0.1.0-py3-none-any.whl \
+  --manifest-sha256 93a92143bcb61e3c03fec778bb90a6cf8d51eb30db3f31aa2037a02607584c54 \
+  --readme recipes/lean/README.md --requirements verified.txt
+```
+
+The verifier reconstructs the wheel without importing the received package or [Lake plugin](https://github.com/Kerrigan29a/venv-recipes/blob/main/recipes/lean/plugin.py). The manifest binds the distribution version, upstream repository, naming rules, redirect hosts, launcher settings and plugin hash. Future SDKs have separate locks. For later changes to the interpreter environment, use an [external audit](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/security.md#check-an-installed-environment-for-changes).

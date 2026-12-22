@@ -15,12 +15,12 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.response import addinfourl
 
-from wheel_recipes import SDK, Package, Runtime
-from wheel_recipes.archives import zstd_module
-from wheel_recipes.build import build
-from wheel_recipes.sdk import launcher
-from wheel_recipes.sources import digest
-from wheel_recipes.verify import verify
+from venv_recipes import SDK, Package, Runtime
+from venv_recipes.archives import zstd_module
+from venv_recipes.build import build
+from venv_recipes.sdk import launcher
+from venv_recipes.sources import digest
+from venv_recipes.verify import verify
 
 TAG = "linux_x86_64"
 
@@ -83,7 +83,7 @@ class SDKTests(unittest.TestCase):
                 self.build()
         with zipfile.ZipFile(wheel) as z:
             prefix = "local_test-1.2.3.data/"
-            tree = prefix + "data/share/wheel-recipes/local-test/"
+            tree = prefix + "data/share/venv-recipes/local-test/"
             self.assertEqual(z.read(tree + "ref"), b"library")
             self.assertTrue(
                 z.getinfo(tree + "bin/compiler").external_attr >> 16 & 0o111
@@ -242,17 +242,17 @@ class SDKTests(unittest.TestCase):
                     sha,
                 )
                 with zipfile.ZipFile(wheel) as z:
-                    module = z.read("_wheel_recipes_demo/__init__.py")
+                    module = z.read("_venv_recipes_demo/__init__.py")
                     entries = z.read("demo-1.2.dist-info/entry_points.txt")
                     self.assertIn(b"launch('compiler.exe')", module)
-                    self.assertIn(b"formatter = _wheel_recipes_demo:run_1", entries)
+                    self.assertIn(b"formatter = _venv_recipes_demo:run_1", entries)
                     self.assertNotIn(b".exe =", entries)
                     self.assertIn(
                         b"toolchain for Windows", z.read("demo-1.2.dist-info/METADATA")
                     )
                     self.assertEqual(
                         z.read(
-                            "demo-1.2.data/data/share/wheel-recipes/demo/bin/compiler.exe"
+                            "demo-1.2.data/data/share/venv-recipes/demo/bin/compiler.exe"
                         ),
                         b"MZfixture",
                     )
@@ -315,7 +315,7 @@ class SDKTests(unittest.TestCase):
                 sys.executable,
                 "-B",
                 "-m",
-                "wheel_recipes",
+                "venv_recipes",
                 "verify",
                 str(wheel),
                 "--archive",
@@ -341,7 +341,7 @@ class SDKTests(unittest.TestCase):
         self.pkg = replace(self.pkg, targets={TAG: self.sdk, other: compressed})
         with (
             patch(
-                "wheel_recipes.archives.import_module", side_effect=ImportError
+                "venv_recipes.archives.import_module", side_effect=ImportError
             ) as load,
             patch("urllib.request.urlopen", side_effect=AssertionError),
         ):
@@ -369,7 +369,7 @@ class SDKTests(unittest.TestCase):
         (prefix / "bin").mkdir(parents=True)
         for cmd in COMMANDS:
             name = "local-toolkit"
-            exe = prefix / "share/wheel-recipes" / name / "bin" / cmd
+            exe = prefix / "share/venv-recipes" / name / "bin" / cmd
             exe.parent.mkdir(parents=True, exist_ok=True)
             exe.write_text('#!/bin/sh\necho "$0"\necho "$1"\n')
             exe.chmod(0o755)

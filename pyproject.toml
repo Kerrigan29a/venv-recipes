@@ -3,22 +3,22 @@ requires = ["uv_build>=0.14,<0.15"]
 build-backend = "uv_build"
 
 [project]
-name = "wheel-recipes"
-version = "0.7.0"
-description = "Build and verify native wheels and SDK downloaders from pinned releases"
+name = "venv-recipes"
+version = "0.8.0"
+description = "Build and verify native wheels and virtual-environment SDK managers"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []
 
 [project.urls]
-Source = "https://github.com/Kerrigan29a/wheel-recipes"
-Documentation = "https://github.com/Kerrigan29a/wheel-recipes/tree/main/docs"
+Source = "https://github.com/Kerrigan29a/venv-recipes"
+Documentation = "https://github.com/Kerrigan29a/venv-recipes/tree/main/docs"
 
 [project.optional-dependencies]
 zstd = ["backports.zstd==1.9.0; python_version < '3.14'"]
 
 [project.scripts]
-wheel-recipes = "wheel_recipes.__main__:main"
+venv-recipes = "venv_recipes.__main__:main"
 
 [dependency-groups]
 dev = ["mypy==2.5.0", "ruff==0.17.8", "ty==1.5.0"]
@@ -55,7 +55,7 @@ python-version = "3.11"
 root = ["."]
 
 [tool.ty.src]
-include = ["wheel_recipes", "recipes", "scripts", "tests"]
+include = ["venv_recipes", "recipes", "scripts", "tests"]
 
 [tool.ty.analysis]
 respect-type-ignore-comments = false
@@ -73,7 +73,7 @@ possibly-unresolved-reference = "warn"
 
 [tool.mypy]
 python_version = "3.11"
-files = ["wheel_recipes", "recipes", "scripts", "tests"]
+files = ["venv_recipes", "recipes", "scripts", "tests"]
 pretty = true
 show_error_codes = true
 show_error_code_links = true

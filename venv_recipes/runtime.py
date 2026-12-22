@@ -5,11 +5,11 @@ from pathlib import Path
 
 from . import SDK, Package
 
-SOURCE = "https://github.com/Kerrigan29a/wheel-recipes"
+SOURCE = "https://github.com/Kerrigan29a/venv-recipes"
 
 
 def module_name(name: str) -> str:
-    return "_wheel_recipes_" + name.replace("-", "_")
+    return "_venv_recipes_" + name.replace("-", "_")
 
 
 def upstream_link(package: Package, archive_url: str) -> str:
@@ -55,6 +55,6 @@ def description(package: Package) -> str:
         "Description-Content-Type: text/markdown\n\n"
         "Unofficial redistribution. A normal pip or uv install skips the comparison "
         "with the original release. [Verify the wheel before installation]"
-        "(https://github.com/Kerrigan29a/wheel-recipes/blob/main/docs/security.md).\n\n"
+        "(https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/security.md).\n\n"
         + (package.readme or f"# {package.name}\n")
     )

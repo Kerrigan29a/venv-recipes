@@ -65,4 +65,4 @@ To install Lean alone by name, omit `--dry-run` and `local-go==1.27.5` in the se
 | [PEP 711, PyBI](https://peps.python.org/pep-0711/) | Draft for prebuilt Python interpreters. Its scope excludes general SDKs. |
 | [PEP 725](https://peps.python.org/pep-0725/) and [PEP 804](https://peps.python.org/pep-0804/) | Draft external dependencies and deferred name mapping proposal. The existing [`Requires-External`](https://packaging.python.org/en/latest/specifications/core-metadata/#requires-external-multiple-use) is informational. These specifications do not cause uv to install an external SDK. |
 
-A small PyPI downloader remains an option if a public PyPI name is essential and the quotas cannot be raised. It would need separate verification of its own wheel and the downloaded SDK, safe extraction and its own file inventory for cleanup.
+The [manager pilot](manager-security.md) uses one Python wheel per tool family and verifies SDK downloads separately. It keeps SDK versions in the virtual environment. Removing the Python package alone leaves the downloaded SDKs behind.

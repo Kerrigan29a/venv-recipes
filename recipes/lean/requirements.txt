@@ -1,4 +1,4 @@
-lean4-downloader==4.37.1 --hash=sha256:4f551ec3bdd336cda3c171d4d3d445c73631a13f3863c8e29e033f6654369e7c
+venv-lean4==0.1.0 --hash=sha256:29cdc40a09e30f08564b048d230e188800f2af6ca1ca912486a045648772f6fc
 backports.zstd==1.3.0 ; python_version < "3.10" \
     --hash=sha256:59b52ad18326c0f9473906de3caf47ade68a063dcbe1663b0351638421fd5458 \
     --hash=sha256:c9d75cca9bed9da91c6e8bfdd4807fc1af08c8b25716cfdc5d50c119071641cf \

@@ -48,6 +48,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - os: ubuntu-24.04
+            checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+          - os: ubuntu-24.04-arm
+            checksum: 8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef
           - os: windows-2025
             checksum: 4599e5fcab7f4eb1c1524c2ead0a95f825971b5d32015cdc22477193b4b7e27f
           - os: macos-15
@@ -64,6 +68,12 @@ jobs:
           python-version: '3.14'
       - name: Check external file integrity on a native runner
         run: uv run --no-project --python 3.14 python -W error -m unittest discover -s tests -p test_integrity.py -v
+      - name: Install an isolated compatibility interpreter
+        run: uv python install --no-bin 3.9
+      - name: Install and verify a synthetic manager on Python 3.9 and 3.14
+        env:
+          VENV_RECIPES_TEST_PYTHON: '3.9'
+        run: uv run --no-project --python 3.14 python -W error -m unittest discover -s tests -p test_portability.py -v
 
   plan:
     if: >-

@@ -9,9 +9,9 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from wheel_recipes import Asset, Package, Runtime
-from wheel_recipes._runtime import Launcher, make_writable, state_path
-from wheel_recipes.runtime import runtime_files
+from venv_recipes import Asset, Package, Runtime
+from venv_recipes._runtime import Launcher, make_writable, state_path
+from venv_recipes.runtime import runtime_files
 
 POLICY = Runtime(
     directories={"DEMO_CACHE": "cache/demo"},
@@ -97,7 +97,7 @@ class RuntimeTests(unittest.TestCase):
         private.chmod(0o400)
         branches = ["child"]
         # Simulate a Windows walk that enters a junction despite followlinks=False.
-        with patch("wheel_recipes._runtime.os") as system:
+        with patch("venv_recipes._runtime.os") as system:
             system.name = "nt"
             system.walk.return_value = [
                 (str(cache), ["link"], ["private", "shared"]),
@@ -134,10 +134,10 @@ class RuntimeTests(unittest.TestCase):
         package = Package("local-demo", "1.2", "MIT", {tag: asset}, runtime=Runtime())
         files = runtime_files(package, tag, "info")
         self.assertIn(
-            b"demo = _wheel_recipes_local_demo:run_0", files["info/entry_points.txt"]
+            b"demo = _venv_recipes_local_demo:run_0", files["info/entry_points.txt"]
         )
         self.assertIn(b"local-demo-clean =", files["info/entry_points.txt"])
-        compile(files["_wheel_recipes_local_demo/__init__.py"], "launcher", "exec")
+        compile(files["_venv_recipes_local_demo/__init__.py"], "launcher", "exec")
         self.assertFalse(any("plugin.py" in path for path in files))
         conflict = Asset(asset.url, "local-demo-clean.exe", "LICENSE", "0" * 64)
         with self.assertRaisesRegex(ValueError, "cleanup"):
@@ -145,14 +145,14 @@ class RuntimeTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "posix", "POSIX process replacement")
     def test_real_launcher(self) -> None:
-        exe = self.prefix / "share/wheel-recipes/local-demo/bin/demo"
+        exe = self.prefix / "share/venv-recipes/local-demo/bin/demo"
         exe.parent.mkdir(parents=True)
         exe.write_text(
             '#!/bin/sh\necho "$1"\necho "$DEMO_CONFIG"\necho "$DEMO_ROOT"\necho "$DEMO_TOOLS"\necho "$DEMO_UPDATE"\nexit 12\n'
         )
         exe.chmod(0o755)
         command = (
-            "import sys; from wheel_recipes._runtime import Launcher; "
+            "import sys; from venv_recipes._runtime import Launcher; "
             f"sys.prefix = {str(self.prefix)!r}; "
             f"Launcher.from_settings('local-demo', {json.dumps(POLICY.settings())!r}, False).launch('demo')"
         )
@@ -161,7 +161,7 @@ class RuntimeTests(unittest.TestCase):
                 [sys.executable, "-c", command, "one argument"],
                 env={
                     **os.environ,
-                    "WHEEL_RECIPES_USE_SYSTEM": optout,
+                    "VENV_RECIPES_USE_SYSTEM": optout,
                     "DEMO_CONFIG": "outside",
                     "DEMO_UPDATE": "on",
                 },

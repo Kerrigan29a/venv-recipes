@@ -31,14 +31,14 @@ In **Advanced Security**, enable private vulnerability reporting, secret scannin
 Clone your copy and remove any recipe directories you do not plan to maintain. Check [permission to redistribute the packaging code](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository) and the license of each upstream binary. Keep [the catalog](../recipes/README.md) in sync with your recipes.
 
 - Pick a [distribution name](https://docs.pypi.org/project-management/choosing-a-name/) you control or can register on **both** indexes. A fork gives you no rights to the original PyPI names. Set `Package.name` in the [recipe](recipes.md), then update wheel filenames, cleanup commands, tests and package documentation.
-- Replace `https://github.com/Kerrigan29a/wheel-recipes` with your repository URL in [pyproject.toml](../pyproject.toml), [wheel_recipes/runtime.py](../wheel_recipes/runtime.py) and the package READMEs you keep. Leave the upstream download and checksum URLs intact. The verifier reconstructs these metadata bytes, so use a trusted copy of your own generator for verification.
+- Replace `https://github.com/Kerrigan29a/venv-recipes` with your repository URL in [pyproject.toml](../pyproject.toml), [venv_recipes/runtime.py](../venv_recipes/runtime.py) and the package READMEs you keep. Leave the upstream download and checksum URLs intact. The verifier reconstructs these metadata bytes, so use a trusted copy of your own generator for verification.
 - For a wrapped command or SDK, recompute the [runtime digest](security.md#approve-the-launcher) after renaming it. Put the result in that recipe's README wherever it supplies `--runtime-sha256`.
-- For an [SDK downloader](recipes.md#sdk-downloaders), update the manifest digest, rebuild the wheel and refresh the first line of the recipe's `requirements.txt`. A changed project name or source URL changes the wheel bytes.
+- For an [SDK manager](recipes.md#sdk-managers), update the manifest digest, rebuild the wheel and refresh the first line of the recipe's `requirements.txt`. A changed project name or source URL changes the wheel bytes.
 
 For example, if your recipe lives in `recipes/demo/`, run these commands from the repository root. They use uv to select Python 3.14. You can also use an existing Python 3.11 or newer. The first command executes the trusted recipe.
 
 ```bash
-uv run --no-project --python 3.14 python -m wheel_recipes runtime-hash recipes/demo
+uv run --no-project --python 3.14 python -m venv_recipes runtime-hash recipes/demo
 # Update the digest in recipes/demo/README.md before running the tests.
 uv run --no-project --python 3.14 python -m unittest discover -s tests -v
 ```

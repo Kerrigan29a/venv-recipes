@@ -6,10 +6,10 @@ import unittest
 from importlib import import_module
 from pathlib import Path
 
-from wheel_recipes._runtime import Launcher
-from wheel_recipes.downloader import manifest
-from wheel_recipes.loader import load
-from wheel_recipes.sources import digest
+from venv_recipes._runtime import Launcher
+from venv_recipes.loader import load
+from venv_recipes.manager import manifest
+from venv_recipes.sources import digest
 
 RECIPES = Path(__file__).resolve().parents[1] / "recipes"
 
@@ -40,7 +40,7 @@ class CatalogTests(unittest.TestCase):
                 tempfile.TemporaryDirectory() as tmp,
             ):
                 package = load(path)
-                if package.downloader:
+                if package.manager:
                     self.assertIn(
                         f"--manifest-sha256 {digest(manifest(package))}",
                         package.readme or "",

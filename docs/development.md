@@ -18,7 +18,7 @@ uv build --out-dir dist/engine
 
 Ruff handles formatting, imports and basic correctness. ty checks the editor and command-line view of the project. mypy enforces complete annotations and checks the public recipe API. Both checkers use the package, recipes, CI scripts and tests as their default scope. The three tools target Python 3.11, matching `requires-python`. Run `uv run --locked ruff format .` to apply formatting.
 
-The tests use small synthetic archives and simulated HTTP responses. The suite also exercises command-line verification without running a recipe, corrupted archives and wheels, unsafe paths, SDK links and POSIX launchers. Without a Zstandard implementation the compression round trip is skipped. Test the standard library implementation separately if Python 3.14 is available.
+CI also installs a synthetic manager under Python 3.9 and 3.14 on Linux x86-64 and ARM64, macOS and Windows. To exercise a second installed interpreter locally, set `VENV_RECIPES_TEST_PYTHON` to its absolute path. The tests use small synthetic archives and simulated HTTP responses. The suite also exercises command-line verification without running a recipe, corrupted archives and wheels, unsafe paths, SDK links and POSIX launchers. Without a Zstandard implementation the compression round trip is skipped. Test the standard library implementation separately if Python 3.14 is available.
 
 ```bash
 uv run --locked --python 3.14 python -m unittest discover -s tests -v
@@ -32,8 +32,8 @@ Use fresh output directories for integration tests. A build intentionally refuse
 
 Choose the official asset for each recipe and target based on its verification evidence, contents and download size. Add support for formats as recipes need them. A third-party decoder is fine in the disposable environment used to build or verify a wheel. Document the required extra in the recipe's README.
 
-1. For a new tar compression method, register a reader in [archives.py](../wheel_recipes/archives.py). Commands and SDKs share these readers. Load the decoder only when a selected target needs it. Return a stream so large SDKs can be processed incrementally. A different container may need its own member and link handling.
+1. For a new tar compression method, register a reader in [archives.py](../venv_recipes/archives.py). Commands and SDKs share these readers. Load the decoder only when a selected target needs it. Return a stream so large SDKs can be processed incrementally. A different container may need its own member and link handling.
 2. If a reader needs a package, review it, declare a pinned extra in [pyproject.toml](../pyproject.toml), update `uv.lock` and document the installation command. A future Brotli recipe could use this approach. Keep the choice of dependency in the trusted engine. Never install packages or import arbitrary modules named by a received wheel.
 3. Check that the reader is available before downloading, then verify the pinned archive bytes before decoding. Preserve size limits, path checks and deterministic reconstruction. Cover builds and verification with a small local archive. Test missing dependencies and unrelated targets too.
 
-Bundled wheels carry no decoder dependencies. For downloaders, declare any required decoder in [the generated metadata](../wheel_recipes/downloader.py) with exact versions and Python markers. Include its wheel hashes in the reviewed lock. Test first use, offline mode, an altered archive, a forged local receipt and a clean installation on the oldest supported Python.
+Bundled wheels carry no decoder dependencies. For managers, declare any required decoder in [the generated metadata](../venv_recipes/manager.py) with exact versions and Python markers. Include its wheel hashes in the reviewed lock. Test first use, offline mode, an altered archive, a forged local receipt and a clean installation on the oldest supported Python.

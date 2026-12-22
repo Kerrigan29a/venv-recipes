@@ -1,13 +1,14 @@
 import unittest
 from pathlib import Path
 
-from wheel_recipes import SDK
-from wheel_recipes.loader import load
+from venv_recipes import SDK
+from venv_recipes.loader import load
 
 
 class GoTests(unittest.TestCase):
     def test_toolchain_and_state(self) -> None:
         recipe = load(Path(__file__).parent)
+        self.assertTrue(recipe.local_only)
         self.assertEqual(len(recipe.targets), 14)
         self.assertEqual(len(recipe.archives), 25)
         for target in recipe.targets.values():

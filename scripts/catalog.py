@@ -13,7 +13,7 @@ from email.parser import BytesParser
 from pathlib import Path
 
 from scripts.release import MAX_UPLOAD, PRODUCTION, TEST, index_files, missing_files
-from wheel_recipes.platforms import index_platform
+from venv_recipes.platforms import index_platform
 
 INDEXES = {"testpypi": TEST, "pypi": PRODUCTION}
 DELAYS = (0, 2, 4, 8, 16, 30)
@@ -23,7 +23,7 @@ def filenames(project: str, version: str, targets: str) -> set[str]:
     tags = targets.split(",")
     if (
         not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", project)
-        or project == "wheel-recipes"
+        or project == "venv-recipes"
         or not re.fullmatch(r"[0-9]+(\.[0-9]+){1,3}(\.post[0-9]+)?", version)
         or len(tags) != len(set(tags))
         or (tags != ["any"] and any(not index_platform(tag) for tag in tags))
@@ -66,18 +66,18 @@ def inspect_wheels(
             if targets == "any":
                 header = wheel.getinfo(metadata.removesuffix("METADATA") + "WHEEL")
                 if header.file_size > 4096:
-                    raise ValueError("Invalid downloader headers")
+                    raise ValueError("Invalid manager headers")
                 tags = BytesParser().parsebytes(wheel.read(header), headersonly=True)
                 if tags.get_all("Tag") != ["py3-none-any"] or tags.get_all(
                     "Root-Is-Purelib"
                 ) != ["true"]:
-                    raise ValueError("Expected a pure Python downloader")
+                    raise ValueError("Expected a pure Python manager")
         with path.open("rb") as source:
             files[name] = hashlib.file_digest(source, "sha256").hexdigest()
     return files
 
 
-def check_downloader_pin(project: str, version: str, sha256: str) -> None:
+def check_manager_pin(project: str, version: str, sha256: str) -> None:
     """Require the exact wheel approved in Git before either index sees it."""
     expected = f"{project}=={version} --hash=sha256:{sha256}"
     for path in Path("recipes").glob("*/requirements.txt"):
@@ -86,7 +86,7 @@ def check_downloader_pin(project: str, version: str, sha256: str) -> None:
         with path.open(encoding="utf-8") as lock:
             if lock.readline(512).rstrip("\n") == expected:
                 return
-    raise ValueError(f"Missing or mismatched downloader wheel pin for {project}")
+    raise ValueError(f"Missing or mismatched manager wheel pin for {project}")
 
 
 def inspect(root: Path, project: str, version: str, targets: str) -> dict[str, str]:
@@ -94,7 +94,7 @@ def inspect(root: Path, project: str, version: str, targets: str) -> dict[str, s
     directory = root / "candidate"
     files = inspect_wheels(directory, project, version, targets)
     if targets == "any":
-        check_downloader_pin(project, version, next(iter(files.values())))
+        check_manager_pin(project, version, next(iter(files.values())))
     outputs = {"expected": json.dumps(files, separators=(",", ":"))}
     for index, host in INDEXES.items():
         existing = index_files(host, project, version)

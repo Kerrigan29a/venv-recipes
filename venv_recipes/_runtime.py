@@ -20,7 +20,7 @@ def state_path(prefix: Path, name: str) -> Path:
         raise SystemExit(
             "Local state requires an installation in a virtual environment"
         )
-    root = prefix / "var" / "wheel-recipes" / name
+    root = prefix / "var" / "venv-recipes" / name
     if root.resolve() != root:
         raise SystemExit("Refusing a redirected state directory")
     return root
@@ -97,10 +97,10 @@ class Launcher:
 
     def launch(self, command: str) -> int:
         prefix = Path(sys.prefix).resolve()
-        install = prefix / "share" / "wheel-recipes" / self.name
+        install = prefix / "share" / "venv-recipes" / self.name
         args = [str(install / "bin" / command), *sys.argv[1:]]
         root = None
-        if os.environ.get("WHEEL_RECIPES_USE_SYSTEM") == "1":
+        if os.environ.get("VENV_RECIPES_USE_SYSTEM") == "1":
             env = os.environ.copy()
         else:
             root = state_path(prefix, self.name)

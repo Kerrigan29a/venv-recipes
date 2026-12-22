@@ -1,4 +1,4 @@
-"""Deterministic stored ZIPs for command and downloader wheels."""
+"""Deterministic stored ZIPs for command and manager wheels."""
 
 import base64
 import csv

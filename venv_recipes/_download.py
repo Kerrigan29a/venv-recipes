@@ -1,32 +1,29 @@
-"""First-use installation of a pinned SDK inside an existing virtual environment."""
+"""Download, stage and check one SDK. Only the manager selects versions."""
 
 from __future__ import annotations
 
-import argparse
 import hashlib
 import io
 import json
 import os
 import platform
+import re
 import stat
-import subprocess
 import sys
-import tarfile
 import tempfile
 import unicodedata
 import urllib.error
 import urllib.request
-import zipfile
 from contextlib import closing, contextmanager
-from dataclasses import dataclass
-from http.client import HTTPException, HTTPMessage
+from dataclasses import dataclass, replace
 from importlib import import_module
 from pathlib import Path
 from typing import IO, Generator
 from urllib.parse import urlsplit
 
+from ._parallel import ordered_map, worker_count
 from ._progress import Progress
-from ._runtime import Launcher, state_path
+from ._releases import Redirects
 from ._sdk_tree import (
     MAX_ENTRIES,
     MAX_SDK,
@@ -40,7 +37,7 @@ from ._sdk_tree import (
 )
 from .archives import tar_reader
 
-RECEIPT = ".wheel-recipes.json"
+RECEIPT = ".venv-recipes.json"
 
 
 @dataclass(frozen=True)
@@ -50,15 +47,29 @@ class Target:
     sha256: str
     root: str
     executables: dict[str, str]
-    receipt_sha256: str
+    version: str
+    receipt_sha256: str | None = None
+
+    def lock(self) -> dict[str, str]:
+        """Only fully measured installations can be exported or reused."""
+        if self.receipt_sha256 is None:
+            raise ValueError("Missing SDK receipt digest")
+        return {
+            "format": "venv-recipes-sdk-1",
+            "version": self.version,
+            "platform": self.tag,
+            "url": self.url,
+            "sha256": self.sha256,
+            "receipt_sha256": self.receipt_sha256,
+        }
 
 
 def host_key(tag: str) -> str:
     """Map supported SDK tags to unambiguous host keys for a Python wheel."""
-    if tag.startswith("macosx_"):
+    if re.fullmatch(r"macosx_[0-9]+_[0-9]+_(?:arm64|x86_64)", tag):
         cpu = tag.split("_", 3)[3]
         return "darwin-" + ("aarch64" if cpu == "arm64" else cpu)
-    if tag.startswith("linux_"):
+    if re.fullmatch(r"linux_[a-z0-9_]+", tag):
         return "linux-" + tag.removeprefix("linux_")
     if tag in ("win_amd64", "win_arm64", "win32"):
         return {
@@ -66,48 +77,26 @@ def host_key(tag: str) -> str:
             "win_arm64": "windows-aarch64",
             "win32": "windows-i686",
         }[tag]
-    raise ValueError(f"Unsupported downloader platform tag: {tag}")
+    raise ValueError(f"Unsupported manager platform tag: {tag}")
 
 
-def select_target(targets: dict[str, Target]) -> Target:
+def select_host(hosts: dict[str, str]) -> str:
     machine = platform.machine().lower()
     cpu = {"amd64": "x86_64", "arm64": "aarch64", "i386": "i686"}.get(machine, machine)
     if sys.maxsize <= 2**32 and cpu == "x86_64":
         cpu = "i686"
     host = platform.system().lower() + "-" + cpu
-    target = targets.get(host)
-    if target is None:
+    tag = hosts.get(host)
+    if tag is None:
         raise ValueError(
-            f"Unsupported host {host}. Supported hosts: {', '.join(sorted(targets))}"
+            f"Unsupported host {host}. Supported hosts: {', '.join(sorted(hosts))}"
         )
-    if target.tag.startswith("macosx_"):
-        minimum = tuple(map(int, target.tag.split("_")[1:3]))
+    if tag.startswith("macosx_"):
+        minimum = tuple(map(int, tag.split("_")[1:3]))
         current = tuple(map(int, platform.mac_ver()[0].split(".")[:2]))
         if current < minimum:
             raise ValueError(f"Requires macOS {minimum[0]}.{minimum[1]} or newer")
-    return target
-
-
-class _Redirects(urllib.request.HTTPRedirectHandler):
-    def __init__(self, hosts: set[str]) -> None:
-        self.hosts = hosts
-
-    def validate(self, url: str) -> None:
-        parts = urlsplit(url)
-        if parts.scheme != "https" or parts.netloc.lower() not in self.hosts:
-            raise ValueError("Unapproved SDK download origin")
-
-    def redirect_request(
-        self,
-        req: urllib.request.Request,
-        fp: IO[bytes],
-        code: int,
-        msg: str,
-        headers: HTTPMessage,
-        newurl: str,
-    ) -> urllib.request.Request | None:
-        self.validate(newurl)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+    return tag
 
 
 def receive(
@@ -136,11 +125,11 @@ def receive(
         with source.open("rb") as stream:
             sha = transfer(stream, os.fstat(stream.fileno()).st_size)
     else:
-        if os.environ.get("WHEEL_RECIPES_OFFLINE") == "1":
+        if os.environ.get("VENV_RECIPES_OFFLINE") == "1":
             raise ValueError(
                 "SDK missing in offline mode. Supply an archive with --archive."
             )
-        guard = _Redirects({urlsplit(target.url).netloc.lower(), *hosts})
+        guard = Redirects({urlsplit(target.url).netloc.lower(), *hosts})
         guard.validate(target.url)
         if progress is not None:
             progress.update("Connecting to upstream")
@@ -257,47 +246,40 @@ def install(
     hosts: tuple[str, ...],
     source: Path | None = None,
     progress: Progress | None = None,
-) -> Path:
-    """Only make a fully extracted SDK visible. Never overlay an existing tree."""
-    sdk = private(directory / "sdk")
-    dest = private(sdk / target.sha256[:20])
-    if dest.exists():
-        if source is not None:
-            raise ValueError(
-                "SDK already present. Check it with --check before replacing it."
-            )
-        return dest
+) -> Target:
+    """Stage an SDK and its lock together. Caller holds the installation lock."""
+    if private(directory).exists():
+        raise ValueError("Refusing to overwrite an installed SDK")
     if not target.url.endswith(".zip"):
         tar_reader(target.url)
-    private(directory).mkdir(mode=0o700, parents=True, exist_ok=True)
-    sdk.mkdir(mode=0o700, exist_ok=True)
-    with install_lock(sdk):
-        if dest.exists():
-            if source is not None:
-                raise ValueError("SDK already present")
-            return dest
-        with tempfile.TemporaryDirectory(dir=sdk) as work:
-            folder = Path(work) / "tree"
-            folder.mkdir(mode=0o700)
-            files = Inventory(folder, target.tag.startswith("win"), progress)
-            with tempfile.TemporaryFile(dir=work) as archive:
-                receive(target, hosts, source, archive, progress)
-                with closing(archive_entries(target.url, archive)) as entries:
-                    _, commands, _, _ = write_tree(
-                        files,
-                        entries,
-                        target.root,
-                        target.executables,
-                        target.tag.startswith("win"),
-                    )
-            if progress is not None:
-                progress.update("Verifying SDK inventory")
-            raw = files.receipt(target.sha256, commands)
+    with tempfile.TemporaryDirectory(dir=directory.parent, prefix=".pending-") as work:
+        pending = Path(work) / "ready"
+        folder = pending / "tree"
+        folder.mkdir(mode=0o700, parents=True)
+        files = Inventory(folder, target.tag.startswith("win"), progress)
+        with tempfile.TemporaryFile(dir=work) as archive:
+            receive(target, hosts, source, archive, progress)
+            with closing(archive_entries(target.url, archive)) as entries:
+                _, commands, _, _ = write_tree(
+                    files,
+                    entries,
+                    target.root,
+                    target.executables,
+                    target.tag.startswith("win"),
+                )
+        if progress is not None:
+            progress.update("Verifying SDK inventory")
+        raw = files.receipt(target.sha256, commands)
+        if target.receipt_sha256 is not None:
             check_receipt(raw, target)
-            with (folder / RECEIPT).open("xb") as receipt:
-                receipt.write(raw)
-            folder.rename(dest)
-    return dest
+        measured = replace(target, receipt_sha256=hashlib.sha256(raw).hexdigest())
+        with (folder / RECEIPT).open("xb") as receipt:
+            receipt.write(raw)
+        with (pending / "lock.json").open("x", encoding="utf-8") as lock:
+            json.dump(measured.lock(), lock, sort_keys=True, indent=2)
+            lock.write("\n")
+        pending.rename(directory)
+    return measured
 
 
 def check_installation(
@@ -305,6 +287,7 @@ def check_installation(
     target: Target,
     command: str | None,
     progress: Progress | None = None,
+    workers: int | None = None,
 ) -> None:
     """Check the selected executable on launch, or the complete tree on request."""
     with private(directory / RECEIPT).open("rb") as stream:
@@ -329,20 +312,15 @@ def check_installation(
     if command is not None:
         return
     hashes: dict[str, str] = {}
-    total = 0
-    for path, mode in installed_paths(private(directory)):
-        if path == directory / RECEIPT:
-            continue
-        if not stat.S_ISREG(mode) or len(hashes) >= MAX_ENTRIES:
-            raise ValueError("Unexpected SDK file")
-        with path.open("rb") as stream:
-            sha, size = copy_hash(stream, None, MAX_TREE - total)
-        total += size
+    jobs = worker_count(workers)
+    for path, mode, sha_hex in ordered_map(
+        _hash_file, installed_paths(private(directory)), jobs
+    ):
         relative = unicodedata.normalize("NFC", path.relative_to(directory).as_posix())
         if relative in hashes:
             raise ValueError("Duplicate SDK file")
         can_run = bool(mode & stat.S_IXUSR) and not target.tag.startswith("win")
-        hashes[relative] = ("x" if can_run else "-") + sha.hex()
+        hashes[relative] = ("x" if can_run else "-") + sha_hex
         if progress is not None:
             progress.update(
                 "Checking installed SDK", len(hashes), info["files"], "files"
@@ -351,7 +329,19 @@ def check_installation(
         raise ValueError("SDK files differ from the pinned installation")
 
 
-def installed_paths(directory: Path) -> Generator[tuple[Path, int], None, None]:
+def _hash_file(item: tuple[Path, int, int]) -> tuple[Path, int, str]:
+    path, mode, size = item
+    with path.open("rb") as stream:
+        sha, count = copy_hash(stream, None, size)
+    if count != size:
+        raise ValueError("SDK file changed during verification")
+    return path, mode, sha.hex()
+
+
+def installed_paths(directory: Path) -> Generator[tuple[Path, int, int], None, None]:
+    # Apply the total size limit before scheduling any file for hashing.
+    total = 0
+    count = 0
     # Check every path component once. Propagate unreadable directories and
     # reject Windows junctions as well as symlinks before descending.
     remaining = [directory]
@@ -367,90 +357,15 @@ def installed_paths(directory: Path) -> Generator[tuple[Path, int], None, None]:
                 if stat.S_ISDIR(info.st_mode):
                     remaining.append(Path(entry.path))
                 else:
-                    yield Path(entry.path), info.st_mode
-
-
-@dataclass(frozen=True)
-class Installer:
-    launcher: Launcher
-    targets: dict[str, Target]
-    redirect_hosts: tuple[str, ...]
-
-    def run(self, command: str | None = None) -> int:
-        try:
-            target = select_target(self.targets)
-            root = state_path(Path(sys.prefix).resolve(), self.launcher.name)
-            source = None
-            if command is None:
-                parser = argparse.ArgumentParser(
-                    description="Prepare or inspect the pinned SDK."
-                )
-                mode = parser.add_mutually_exclusive_group()
-                mode.add_argument(
-                    "--archive",
-                    type=Path,
-                    help="Use a local archive with the pinned SHA-256",
-                )
-                mode.add_argument(
-                    "--info",
-                    action="store_true",
-                    help="Show the origin and digest without downloading",
-                )
-                mode.add_argument(
-                    "--check",
-                    action="store_true",
-                    help="Check every installed file against the pinned SDK inventory",
-                )
-                args = parser.parse_args()
-                if args.info:
-                    print(f"{target.sha256}  {target.url}")
-                    return 0
-                if args.check:
-                    folder = private(root / "sdk" / target.sha256[:20])
-                    if not folder.is_dir():
-                        raise ValueError("No SDK installed")
-                    with closing(Progress()) as progress:
-                        check_installation(folder, target, None, progress)
-                    print("SDK matches the pinned installation.")
-                    return 0
-                source = args.archive
-            elif command not in target.executables:
-                raise ValueError(f"{command} is unavailable for {target.tag}")
-            with closing(Progress()) as progress:
-                folder = install(target, root, self.redirect_hosts, source, progress)
-                full = os.environ.get("WHEEL_RECIPES_VERIFY_SDK") == "1"
-                check_installation(folder, target, None if full else command, progress)
-            if command is None:
-                print(folder)
-                return 0
-        except (
-            OSError,
-            EOFError,
-            ValueError,
-            HTTPException,
-            tarfile.TarError,
-            zipfile.BadZipFile,
-        ) as exc:
-            raise SystemExit(f"{self.launcher.name}: {exc}") from exc
-        return self.launch(target.executables[command], root, folder)
-
-    def launch(self, executable: str, root: Path, folder: Path) -> int:
-        args = [str(folder / "bin" / executable), *sys.argv[1:]]
-        system = os.environ.get("WHEEL_RECIPES_USE_SYSTEM") == "1"
-        env = os.environ.copy() if system else self.launcher.environment(root)
-        # SDK tools often invoke sibling commands by name, even when called
-        # through an absolute launcher path in an inactive virtual environment.
-        env["PATH"] = str(folder / "bin") + os.pathsep + env.get("PATH", os.defpath)
-        for key, value in self.launcher.always.items():
-            env[key] = value.replace("{install}", str(folder))
-        if not system:
-            hook = getattr(self.launcher.plugin(), "run", None)
-            if hook is not None:
-                result = hook(executable, args, env, root)
-                if result is not None:
-                    if type(result) is not int:
-                        raise TypeError("Plugin run must return an exit code or None")
-                    return result
-        if os.name == "nt":
-            return subprocess.call(args, env=env)
-        os.execve(args[0], args, env)
+                    path = Path(entry.path)
+                    if path == directory / RECEIPT:
+                        continue
+                    count += 1
+                    total += info.st_size
+                    if (
+                        not stat.S_ISREG(info.st_mode)
+                        or count > MAX_ENTRIES
+                        or total > MAX_TREE
+                    ):
+                        raise ValueError("Unexpected SDK file or size limit exceeded")
+                    yield path, info.st_mode, info.st_size
