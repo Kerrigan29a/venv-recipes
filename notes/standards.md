@@ -22,7 +22,7 @@ A separate catalog allows installation by name with an extra option. The names r
 
 ## Intel Mac experiment
 
-The original workspace includes two verified wheels, a [static HTML index](../dist/sdk/simple/index.html), two `.whl.metadata` files and a [sample lock](../dist/sdk/pylock.macos-intel.toml). The [hash-pinned requirements file](../dist/sdk/macos-intel.txt) remains available. These local artifacts under `dist/sdk/` are outside version control. The experiment involved no public uploads or persistent index configuration.
+The experiment produced two verified wheels, a static HTML index (`simple/index.html`), two `.whl.metadata` files, a sample lock (`pylock.macos-intel.toml`) and hash-pinned requirements (`macos-intel.txt`). The commands below assume these local files are still under `dist/sdk/` in the original workspace. They are outside version control. The experiment involved no public uploads or persistent index configuration.
 
 From the project root, choose a fresh environment. The dry run resolves names. The installation then uses the lock directly.
 

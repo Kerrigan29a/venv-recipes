@@ -19,15 +19,7 @@ uv pip install --python .venv/bin/python .
 
 Recipes are Python programs with the permissions of the builder. Review them before use. [Building and verifying a command](docs/recipes.md) covers the trust inputs and installation by hash.
 
-| Recipe | Output | Targets |
-|---|---|---|
-| [GitHub CLI](recipes/gh/README.md) | `gh` | macOS, Linux, Windows |
-| [rclone](recipes/rclone/README.md) | `rclone`, with the upstream OpenPGP-signed checksum list | macOS, Linux, Windows |
-| [Go](recipes/go/README.md) | `go`, `gofmt` and the SDK | macOS, Linux |
-| [Lean 4](recipes/lean/README.md) | `lean`, `lake`, `leanc`, `leanchecker`, `leanmake` and the SDK | macOS, Linux |
-| [Gum](recipes/gum/README.md) | `gum`, with a signed checksum list for verification | macOS, Linux, Windows |
-
-Each directory in [recipes/](recipes/) contains a `recipe.py` and a package `README.md`. The table links to the build, verification and cleanup instructions for each project.
+Browse the [recipe catalog](recipes/README.md) for available tools and platforms. Each project keeps its definition in `recipes/<project>/recipe.py` and its build, verification and cleanup instructions in the adjacent `README.md`.
 
 ## Disposable environments
 
@@ -40,7 +32,7 @@ The current recipes put tool settings, caches and temporary files under `<venv>/
 Recipes use the upstream archive that best fits the tool. A smaller download can justify an optional decoder in the build and verification environment. [Adding an archive format](docs/development.md#adding-an-archive-format) explains how to support new inputs as recipes need them.
 
 - **Generator and verifier** — Python 3.11 or later. Commands and SDKs accept gzip and Zstandard tar archives. Commands also accept ZIP.
-- **Zstandard inputs such as Lean** — On Python 3.11–3.13 install `uv pip install --python .venv/bin/python '.[zstd]'`. Python 3.14 and newer use [`compression.zstd`](https://docs.python.org/3/library/compression.zstd.html) when available.
+- **Zstandard inputs** — On Python 3.11–3.13 install `uv pip install --python .venv/bin/python '.[zstd]'`. Python 3.14 and newer use [`compression.zstd`](https://docs.python.org/3/library/compression.zstd.html) when available.
 - **Generated wheels** — The native programs have their own platform requirements. The bundled launchers use the Python 3.9+ standard library in a virtual environment. The generator's Python version and optional decompressor are not dependencies of the installed tools.
 
 ## Guides

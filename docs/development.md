@@ -2,7 +2,7 @@
 
 Write code, comments, CLI messages, documentation and research notes in English. Put supported workflows in `docs/`. Keep design tradeoffs, research and dated measurements in `notes/`.
 
-Use an isolated environment. The `dev` dependency group pins the three checkers. Use `uv lock --check` to validate the lock file before running them. The `zstd` extra enables Lean archive tests on Python 3.11–3.13. On Python 3.14 and later this extra installs nothing.
+Use an isolated environment. The `dev` dependency group pins the three checkers. Use `uv lock --check` to validate the lock file before running them. The `zstd` extra enables Zstandard archive tests on Python 3.11–3.13. On Python 3.14 and later this extra installs nothing.
 
 ```bash
 uv sync --locked --python 3.11 --extra zstd
@@ -28,7 +28,7 @@ Use fresh output directories for integration tests. A build intentionally refuse
 
 ## Adding an archive format
 
-Choose the official asset for each recipe and target based on its verification evidence, contents and download size. Add support for formats as recipes need them. A third-party decoder is fine in the disposable environment used to build or verify a wheel. For example, Lean uses the smaller tar.zst release even on Python versions that need the `zstd` extra.
+Choose the official asset for each recipe and target based on its verification evidence, contents and download size. Add support for formats as recipes need them. A third-party decoder is fine in the disposable environment used to build or verify a wheel. Document the required extra in the recipe's README.
 
 1. For a new tar compression method, register a reader in [archives.py](../wheel_recipes/archives.py). Commands and SDKs share these readers. Load the decoder only when a selected target needs it. Return a stream so large SDKs can be processed incrementally. A different container may need its own member and link handling.
 2. If a reader needs a package, review it, declare a pinned extra in [pyproject.toml](../pyproject.toml), update `uv.lock` and document the installation command. A future Brotli recipe could use this approach. Keep the choice of dependency in the trusted engine. Never install packages or import arbitrary modules named by a received wheel.

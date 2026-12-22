@@ -2,13 +2,13 @@
 
 Each directory contains a trusted Python recipe and its package README. Follow the [recipe guide](../docs/recipes.md) to add another project.
 
-| Project | Distribution | Contents |
-|---|---|---|
-| [GitHub CLI](gh/README.md) | `local-gh` | `gh` |
-| [Go](go/README.md) | `local-go` | Go SDK and gofmt |
-| [Gum](gum/README.md) | `local-gum` | Terminal utilities |
-| [Lean](lean/README.md) | `local-lean` | Lean SDK and Lake, local builds only |
-| [rclone](rclone/README.md) | `local-rclone` | File synchronization |
+| Project | Distribution | Contents | Build targets |
+|---|---|---|---|
+| [GitHub CLI](gh/README.md) | `local-gh` | `gh` | macOS, Linux, Windows |
+| [Go](go/README.md) | `local-go` | Go SDK and `gofmt` | macOS, Linux |
+| [Gum](gum/README.md) | `local-gum` | `gum` and a signed checksum list | macOS, Linux, Windows |
+| [Lean 4](lean/README.md) | `local-lean` | Lean SDK and Lake | macOS, Linux (local builds only) |
+| [rclone](rclone/README.md) | `local-rclone` | `rclone` and an OpenPGP-signed checksum list | macOS, Linux, Windows |
 
 ## Release environments
 

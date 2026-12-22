@@ -6,7 +6,7 @@
 |---|---|
 | Pull request | Run tests and static checks without publishing permissions. |
 | Push to `main` | Compare the previous and current trees for the entire push. Build projects whose `recipes/<project>/recipe.py` or adjacent `README.md` changed. Upload enabled projects to TestPyPI. |
-| New tag such as `rclone-v1.76.1.post2` | Verify the corresponding recipe at a commit on `main`. Publish it to PyPI only if every filename and SHA-256 matches TestPyPI. |
+| New tag such as `demo-v1.2.3.post1` | Verify the corresponding recipe at a commit on `main`. Publish it to PyPI only if every filename and SHA-256 matches TestPyPI. |
 | Documentation, generator or test changes alone | Run checks. No distributions are selected. |
 
 On the first push all recipes count as additions. Renames select the new path. Deletions leave published releases intact. Recipe directory names use lower-case letters, digits, hyphens and underscores, beginning with a letter. Each recipe owns one distribution name. A changed recipe is trusted Python code. Review code, licenses, release pins, minimum platform versions and naming rights before enabling a package.
@@ -27,11 +27,11 @@ In [Actions variables](https://github.com/Kerrigan29a/pypi_tools/settings/variab
 
 Update the recipe's upstream version and pins. For packaging changes to an existing version increase `revision` to make a distinct `.postN` release. If shared launcher code or package documentation changes the wheel bytes, bump the revision of each affected recipe explicitly. Wait for the push's TestPyPI job, inspect the files, and test the package in a clean environment.
 
-Tag the commit that actually changed the recipe relative to its first parent. A tagged merge commit must include that recipe change. Use the recipe directory name, `-v`, and the exact wheel version including any packaging revision. For example, to release rclone from the current commit if it qualifies, run these commands.
+Tag the commit that actually changed the recipe relative to its first parent. A tagged merge commit must include that recipe change. Use the recipe directory name, `-v`, and the exact wheel version including any packaging revision. This example assumes the current commit changed `recipes/demo/` for version `1.2.3` with `revision=1`.
 
 ```bash
-git tag -a rclone-v1.76.1.post2 -m "Release local-rclone 1.76.1.post2"
-git push origin refs/tags/rclone-v1.76.1.post2
+git tag -a demo-v1.2.3.post1 -m "Release local-demo 1.2.3.post1"
+git push origin refs/tags/demo-v1.2.3.post1
 ```
 
 The [preparation script](../scripts/release.py) verifies downloads against the recipe pins, reconstructs all eligible wheels and checks [index release digests](https://docs.pypi.org/api/json/). It runs without a publishing identity. A failed build blocks that recipe. Other projects run on separate workers and can proceed. Existing files must match exactly. A retry sends only missing files. Unexpected files, digest conflicts and yanked files stop promotion. Re-run all jobs for a partial upload. Do not move a tag or reuse a filename for new bytes.

@@ -27,7 +27,7 @@ You can combine both checks. The verifier's `--requirements` option records the 
 
 ## Reconstruct the wheel
 
-Choose the exact arguments in the [project README](../README.md#quick-start) for the desired recipe. The example below assumes a single command and an independently verified archive digest. Set the paths and variables before running it.
+Find the project in the [recipe catalog](../recipes/README.md) and open its README for the exact arguments. The example below assumes a single command and an independently verified archive digest. Set the paths and variables before running it.
 
 ```bash
 set -eu

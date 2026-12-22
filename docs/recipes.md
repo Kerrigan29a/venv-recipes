@@ -54,7 +54,7 @@ python -m wheel_recipes verify "$WHEEL" --archive "$ARCHIVE" \
 
 Use `--platform TAG` instead of `--all` for one target. Add `--from-dir DIR` to read original files under their upstream names. Output files are created exclusively. A failed build can leave earlier targets behind. For tar.zst archives use the generator's zstd extra on Python 3.11–3.13 or the standard library decoder where available on Python 3.14 and newer.
 
-See [verification](security.md) for trust inputs, [publishing](publishing.md) for release tags and [the recipe catalog](../README.md#quick-start) for working examples.
+See [verification](security.md) for trust inputs, [publishing](publishing.md) for release tags and [the recipe catalog](../recipes/README.md) for working examples.
 
 ## Release checklist
 

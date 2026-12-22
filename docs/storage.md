@@ -10,7 +10,7 @@ The [launcher](../wheel_recipes/_runtime.py) sets `HOME`, the four XDG base dire
 
 Existing settings and credentials may be hidden. A program can query the OS directly, inherit a key agent or ignore environment variables. SSH, editors and operating system services can retain state. This is path redirection without a filesystem or network sandbox.
 
-Use absolute paths to real data, especially with sync tools. The shell can expand `~` before launch, while programs that expand it themselves may see the private home. To intentionally use ordinary locations for one invocation, run `WHEEL_RECIPES_USE_SYSTEM=1 gh auth status` in a POSIX shell. This also disables project tracking. Go still uses the bundled SDK and `GOTOOLCHAIN=local`. Storage outside the environment in this mode is your responsibility.
+Use absolute paths to real data, especially with sync tools. The shell can expand `~` before launch, while programs that expand it themselves may see the private home. To use ordinary locations for one invocation in a POSIX shell, prefix the command with `WHEEL_RECIPES_USE_SYSTEM=1`. This also disables project tracking. Check the recipe's README for any settings that still apply. Storage outside the environment in this mode is your responsibility.
 
 ## Clean up before removing the environment
 
