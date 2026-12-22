@@ -41,7 +41,11 @@ The verifier treats the wheel as data. It checks the manifest digest and plugin 
 
 ## Verify the SDK
 
-By default, first use asks the upstream project for its latest stable release. The manager checks the exact asset URL and SHA-256 from the release metadata, then verifies its private copy of the archive **before** extraction. This detects a corrupted download. A compromised release account could supply a harmful archive and a matching digest. An approved manager hash alone cannot authenticate future SDK releases.
+By default, first use selects the upstream stable release using the [recipe's provider](recipes.md#sdk-managers). The manager constructs the exact asset URL from the approved policy and checks the SHA-256 from release metadata against its private copy of the archive **before** extraction. This detects a corrupted download. A compromised release account could supply a harmful archive and a matching digest. An approved manager hash alone cannot authenticate future SDK releases.
+
+For recipes that declare a checksum list, the manager hashes the list against the release metadata, looks up the exact filename and rejects a conflict with the archive digest. Those values can share a single source of trust. Reading a cleartext OpenPGP message does not verify its signature. An exact historical GitHub release with no published digests requires an independent archive hash. A missing required checksum list on the current release stops installation.
+
+For a single-command manager the receipt covers the selected executable and license. A complete SDK receipt covers every installed file. The archive hash covers the original download in both cases.
 
 Choose the level of assurance before running a tool. These examples use the [demo recipe](recipes.md#sdk-managers). Substitute the real project, version, host and archive name.
 

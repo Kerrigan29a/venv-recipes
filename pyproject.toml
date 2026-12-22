@@ -4,8 +4,8 @@ build-backend = "uv_build"
 
 [project]
 name = "venv-recipes"
-version = "0.8.0"
-description = "Build and verify native wheels and virtual-environment SDK managers"
+version = "0.9.0"
+description = "Build and verify native wheels and tool version managers for virtual environments"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []

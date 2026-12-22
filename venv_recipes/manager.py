@@ -10,10 +10,10 @@ from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 
-from . import SDK, Manager, Package, Runtime, filename, require
-from ._download import Inventory, Target, receive
+from . import SDK, Asset, Manager, Package, Runtime, filename, require
+from ._download import Inventory, Target, payload_entries, receive
 from ._releases import exact_version, sha256
-from ._sdk_tree import archive_entries, write_tree
+from ._sdk_tree import write_tree
 from .platforms import is_windows
 from .runtime import SOURCE, module_name
 from .sdk import wheel_parts
@@ -27,7 +27,7 @@ def measure(target: Target, hosts: tuple[str, ...], directory: Path | None) -> T
     source = directory / filename(target.url) if directory is not None else None
     with tempfile.TemporaryFile() as archive:
         receive(target, hosts, source, archive)
-        with closing(archive_entries(target.url, archive)) as entries:
+        with closing(payload_entries(target, archive)) as entries:
             _, commands, _, _ = write_tree(
                 inventory,
                 entries,
@@ -56,8 +56,9 @@ def resolve_sdks(
     offline: bool = False,
 ) -> list[Target]:
     """Resolve the same release for all targets, or use one independent offline pin."""
-    if not tags or any(tag not in manager.targets for tag in tags):
-        raise ValueError(f"Choose from: {', '.join(manager.targets)}")
+    selectors = [*manager.targets, *manager.archives]
+    if not tags or any(tag not in selectors for tag in tags):
+        raise ValueError(f"Choose from: {', '.join(selectors)}")
     if expected is not None:
         sha256(expected)
         if len(tags) != 1:
@@ -95,16 +96,28 @@ def local_sdk(package: Package, targets: Sequence[Target]) -> Package:
     if not manager or not targets:
         raise ValueError("Expected a manager and resolved SDKs")
     version = targets[0].version
-    if "-" in version or any(t.version != version for t in targets):
+    if not all(part.isdigit() for part in version.split(".")) or any(
+        t.version != version for t in targets
+    ):
         raise ValueError("Local SDK wheels require one numeric release")
+    assets: dict[str, Asset | SDK] = {}
+    for t in targets:
+        if t.layout:
+            assets[t.tag] = Asset(
+                t.url,
+                t.layout.binary,
+                t.layout.license_file,
+                t.sha256,
+                t.layout.license_section,
+            )
+        else:
+            assets[t.tag] = SDK(t.url, t.root, tuple(t.executables), t.sha256)
     return Package(
-        name=package.name + "-sdk",
+        name=package.name + ("-binary" if all(t.layout for t in targets) else "-sdk"),
         version=version,
         license=package.license,
-        targets={
-            t.tag: SDK(t.url, t.root, tuple(t.executables), t.sha256) for t in targets
-        },
-        release_url=f"{manager.source.url}/tag/{manager.source.tag_prefix}{version}",
+        targets=assets,
+        release_url=manager.source.release_url(version),
         runtime=package.runtime,
         local_only=True,
     )
@@ -115,7 +128,7 @@ def manifest(package: Package) -> bytes:
     if package.manager is None or package.runtime is None:
         raise ValueError("This recipe does not declare a manager")
     spec = {
-        "schema": 2,
+        "schema": package.manager.schema,
         "package": package.name,
         "version": package.version,
         "revision": package.revision,
@@ -185,7 +198,7 @@ def render_manager(package: Package) -> tuple[str, bytes]:
         ).encode(),
         f"{info}/upstream.json": raw,
     }
-    for part in (
+    parts = (
         "_runtime.py",
         "archives.py",
         "_sdk_tree.py",
@@ -197,10 +210,19 @@ def render_manager(package: Package) -> tuple[str, bytes]:
         "_selection.py",
         "_commands.py",
         "_parallel.py",
-    ):
-        files[f"{module}/{part}"] = (
-            Path(__file__).with_name(part).read_text(encoding="utf-8").encode()
-        )
+    )
+    root = Path(__file__).parent
+    # Published files are immutable. Reproduce earlier releases from their
+    # original source templates, independently of the wheel under inspection.
+    for part in (*parts, *(("_binary.py",) if manager.schema >= 3 else ())):
+        source_file = root / part
+        if manager.schema == 2 and part in {
+            "_manager.py",
+            "_download.py",
+            "_releases.py",
+        }:
+            source_file = root / "_compat" / "v2" / (part + ".txt")
+        files[f"{module}/{part}"] = source_file.read_text(encoding="utf-8").encode()
     if package.runtime.plugin is not None:
         files[f"{module}/plugin.py"] = package.runtime.plugin.encode()
     return name, pack(files, info)

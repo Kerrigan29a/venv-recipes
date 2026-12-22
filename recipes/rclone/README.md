@@ -1,48 +1,76 @@
-# rclone · rclone-binary
+# rclone · venv-rclone
 
-Unofficial redistribution of rclone 1.76.1. A normal pip or uv installation skips upstream verification.
+This unofficial Python package manages [rclone releases](https://github.com/rclone/rclone/releases) in a virtual environment. The wheel contains the manager and launchers. **The first tool invocation downloads the `rclone` executable and the license section from `README.txt`** for the current host. It selects the latest stable version unless you choose one first. The environment keeps that selection until you change it.
 
-The [official GitHub release](https://github.com/rclone/rclone/releases/tag/v1.76.1) provides 29 ZIPs and OpenPGP-signed SHA256SUMS also available at the [versioned download site](https://downloads.rclone.org/v1.76.1/). The wheel includes the MIT license section from README.txt. Both Mac binaries declare macOS 26. The provisional Intel minimum reflects a successful test on macOS 15.7.4. Validate your own target before distribution.
+## Install
 
-The fixed wheels cover macOS on x86-64 and ARM64, Windows on x86, x86-64 and ARM64, and Linux on x86, x86-64, ARMv5, ARMv6, ARMv7 and ARM64.
+Use Python 3.9 or newer. This manager uses only the standard library. The package version identifies the manager, independently of rclone releases.
 
-The other 18 archives cover AIX, FreeBSD, NetBSD, OpenBSD, Solaris, Plan 9 and Linux MIPS in both byte orders. Use `python -m venv_recipes targets recipes/rclone` to list selectors. The [archive guide](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/recipes.md#upstream-archives) explains how to fetch a verified download or build a local wheel on a matching host.
-
-**Local builds only.** This project has retired the previous index distribution and released its name. Do not install this package by name from an index. Use a reviewed checkout and an explicit wheel path.
-
-## Build and verify before installing
-
-Use a reviewed copy of [Venv Recipes](https://github.com/Kerrigan29a/venv-recipes/blob/main/README.md) with Python 3.11 or newer. Run from the repository root with a fresh output directory. This example targets macOS Intel. See the [recipe](https://github.com/Kerrigan29a/venv-recipes/blob/main/recipes/rclone/recipe.py) for all archive names, pins and platform tags.
-
-```bash
-python3.14 -m venv_recipes build recipes/rclone --platform macosx_15_0_x86_64 --out-dir dist/new
-wheel=dist/new/rclone_binary-1.76.1.post4-py3-none-macosx_15_0_x86_64.whl
+```sh
+uv venv .venv
+source .venv/bin/activate
+uv --no-config pip install --default-index https://test.pypi.org/simple/ --only-binary=:all: --no-deps venv-rclone==0.1.0
+rclone version
 ```
 
-Add `--from-dir inputs` to reuse local originals with their exact filenames. For the [optional verification](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/security.md), obtain the original archive independently and put it in `inputs/`. Follow [rclone’s release signing instructions](https://rclone.org/release_signing/) to authenticate SHA256SUMS with OpenPGP, then locate the exact ZIP name. The expected full fingerprint at review was `FBF737ECE9F8AB18604BD2AC93935E02FF3B54FA`. The verifier's checksum option does not perform this signature check.
+On Windows, activate with `.\.venv\Scripts\Activate.ps1` in PowerShell. This example uses the [TestPyPI preview](https://test.pypi.org/project/venv-rclone/0.1.0/). Once the same release is available on PyPI, use `uv pip install --only-binary=:all: venv-rclone==0.1.0`. Keep the two indexes separate.
 
-The runtime digest below covers the distribution name, launcher settings and any plugin source. Get it from an independently reviewed copy of this recipe before trusting a downloaded wheel.
+Installing by name trusts the Python wheel. For a pinned installation, obtain [requirements.txt](https://github.com/Kerrigan29a/venv-recipes/blob/main/recipes/rclone/requirements.txt) from a reviewed commit matching this release. In the install command, replace `venv-rclone==0.1.0` with `--require-hashes -r requirements.txt` **before running any package code**.
 
-```bash
-python3.14 -m venv_recipes verify "$wheel" \
-  --archive inputs/rclone-v1.76.1-osx-amd64.zip \
-  --runtime-sha256 cf2319fd7cb14c7931b6bf244f59af61180fb645357a0cf5cbde833fa7685c22 \
-  --readme recipes/rclone/README.md \
-  --binary rclone-v1.76.1-osx-amd64/rclone --sha256 e87e6578a46f1f4fc6c47f06cc998b738c6ef4499ead8409f1a85fef63386213 \
-  --requirements dist/new/rclone-verified.txt
+## Manage versions
 
-uv --offline --no-cache --no-python-downloads venv --python python3.14 .venv-rclone
-uv --offline --no-cache pip install --python .venv-rclone/bin/python \
-  --no-index --no-deps --require-hashes -r dist/new/rclone-verified.txt
-.venv-rclone/bin/rclone version
+```sh
+venv-rclone list
+venv-rclone list --all
+venv-rclone info 1.76.1
+venv-rclone use 1.76.1
+venv-rclone current
+venv-rclone check
+venv-rclone list --installed
+venv-rclone use stable
 ```
+
+`list` shows stable versions and `--all` includes previews. `info` prints the hash and download URL without installing the tool. `use` verifies the download before changing the active version. A failed upgrade leaves the previous selection active. Switch to an installed version offline with `use VERSION`. Preview removal of an inactive version with `remove VERSION` and add `--apply` to delete it.
+
+## Verify the download
+
+The default comes from [rclone's latest release](https://github.com/rclone/rclone/releases/latest). For current releases the manager verifies the SHA-256 of `SHA256SUMS` against the GitHub release metadata, then checks the exact ZIP name and digest against that list and the asset metadata. GitHub API limits can affect discovery.
+
+**The manager does not authenticate the OpenPGP signature.** The same release account can replace both an archive and its hashes. For a separate signing check, follow [rclone's instructions](https://rclone.org/release_signing/) with a key fingerprint you trust independently. Use the approved digest for the exact ZIP before running rclone.
+
+The manager checks the complete archive before extraction. It verifies the requested executable on each launch. `venv-rclone check` verifies all installed files for the active version. Set `VENV_RECIPES_VERIFY_SDK=1` for a full check on every launch.
+
+For a stronger first install, use `venv-rclone use 1.76.1 --sha256 "$APPROVED_SHA256"` or a trusted [platform-specific lock](https://github.com/Kerrigan29a/venv-recipes/tree/main/recipes/rclone/locks/1.76.1/). Review the lock independently, save it outside the environment as `tool.lock.json` and run these commands before launching the tool.
+
+```sh
+venv-rclone use --lock tool.lock.json
+venv-rclone check --lock tool.lock.json
+```
+
+Add `--archive PATH` to the first command for an offline install. `venv-rclone lock` verifies an existing installation and prints its lock. This records what you observed. See [independent verification](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/security.md#verify-the-sdk) to derive a lock from a trusted archive.
+
+To reconstruct the manager itself before installation, use a trusted generator and matching README with the downloaded wheel.
+
+```sh
+venv-recipes verify-manager venv_rclone-0.1.0-py3-none-any.whl --manifest-sha256 df90ac891bef9ca4f726cba92008c6775fad0e1ed12bbd7d78ddaf711825e565 --readme recipes/rclone/README.md
+```
+
+## Platforms and downloads
+
+Targets include macOS on Intel and Apple silicon, Windows on x86, x86-64 and ARM64, and Linux on x86, x86-64, ARMv5, ARMv6, ARMv7 and ARM64. The macOS 15 minimum is provisional. The 1.76.1 binaries declare macOS 26, so test your deployment before relying on an older OS.
+
+The manager selects from 11 host targets. The [generator](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/recipes.md#upstream-archives) can fetch 18 further ZIPs covering AIX, BSD, Solaris, Plan 9 and Linux MIPS.
+
+At 1.76.1, the macOS and Linux x86-64 and ARM64 archives and the Windows x86-64 archive were about 27–34 MiB. Allow additional space for extraction and installed versions. Retry an interrupted download with the same command. The manager keeps partial files under `cache/downloads` by SHA-256, requests missing bytes when supported and checks the whole file again. Set `VENV_RECIPES_OFFLINE=1` to disable network access by the manager. The native tool can still use the network.
 
 ## Storage and cleanup
 
-Install in a virtual environment and run `rclone config paths`. The launcher uses `var/venv-recipes/rclone-binary/` inside the environment. The remotes file is `config/rclone.conf`, the cache is `cache/rclone` and temporary files use `tmp`. Existing remotes are hidden by default. Configuration can contain credentials. Back it up securely before deleting it.
+Paths below are relative to `<venv>/var/venv-recipes/venv-rclone/`. Each release has its own `versions/<version>/tree`. Set `VENV_RECIPES_USE_SYSTEM=1` for one invocation with ordinary storage settings.
 
-The [ordinary locations](https://rclone.org/docs/#config-config-file) include a file beside the executable, `~/.config/rclone/rclone.conf`, legacy `~/.rclone.conf` or Windows AppData. Cache defaults include `~/.cache/rclone`, `~/Library/Caches/rclone` and Windows LocalAppData. Flags such as `--config`, `--cache-dir`, `--temp-dir`, `--workdir` and `--log-file` can write elsewhere. Set `VENV_RECIPES_USE_SYSTEM=1` for ordinary settings.
+Run `rclone config paths` to inspect the effective paths. The remotes file is `config/rclone.conf`. Temporary files use `tmp`. The VFS cache lives under `data/rclone` and bisync state under `state/bisync` so that routine cleanup preserves both. Existing remotes are hidden by default. Configuration can contain credentials. Back it up securely before deleting it.
 
-**Unmount and finish pending transfers before cleanup.** A VFS cache may contain unsent data. Removing bisync state can require a resync. The cleaner leaves local destinations, remote files, logs requested by path and provider grants untouched. Use absolute paths for data. The child process has a private home.
+The [ordinary locations](https://rclone.org/docs/#config-config-file) include a file beside the executable, `~/.config/rclone/rclone.conf`, legacy `~/.rclone.conf` or Windows AppData. Cache defaults include `~/.cache/rclone`, `~/Library/Caches/rclone` and Windows LocalAppData. Flags such as `--config`, `--cache-dir`, `--temp-dir`, `--workdir` and `--log-file` can write elsewhere. Use absolute paths for data because the child process has a private home.
 
-Stop the tool first. Use `rclone-binary-clean` to preview cache and temporary paths. Add `--apply` to delete them. Use `--all --apply` only if you intend to delete the entire private configuration, credentials, data and inventories for this package. See [cleanup and limits](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/storage.md).
+**Unmount and finish pending transfers before deleting state or the virtual environment.** A VFS cache can hold unsent files. Removing bisync state can require a resync. The cleaner leaves local destinations, remote files, logs requested by path and provider grants untouched.
+
+Stop all installations and running tools first. Use `venv-rclone-clean` to preview cache and temporary paths and `venv-rclone-clean --apply` to clear them. Use `venv-rclone-clean --all --apply` only to delete all private versions, configuration and data for this tool. See [cleanup and limits](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/storage.md).

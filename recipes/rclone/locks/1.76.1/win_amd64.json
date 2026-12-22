@@ -1,0 +1,8 @@
+{
+  "format": "venv-recipes-sdk-1",
+  "platform": "win_amd64",
+  "receipt_sha256": "c4e0cb11b81f2814a01c14674218e8d269ae7378c214f5e1252ca7f740589e98",
+  "sha256": "dd427474e0cdb8bf1461c742340c893f153ec7bede92e5c1c80659248ec1dfa8",
+  "url": "https://github.com/rclone/rclone/releases/download/v1.76.1/rclone-v1.76.1-windows-amd64.zip",
+  "version": "1.76.1"
+}

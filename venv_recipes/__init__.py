@@ -5,9 +5,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
+from ._binary import BinaryLayout
+from ._binary import LicenseSection as LicenseSection
+from ._manager import BinaryTemplate as BinaryTemplate
 from ._manager import Manager as Manager
 from ._manager import SDKTemplate as SDKTemplate
 from ._releases import GitHubReleases as GitHubReleases
+from ._releases import JSONReleases as JSONReleases
 from .archives import TAR_SUFFIXES
 from .platforms import is_windows, wheel_platform
 from .policy import Runtime as Runtime
@@ -39,22 +43,6 @@ class Pin:
 
 
 @dataclass(frozen=True)
-class LicenseSection:
-    """Keep the text from one unique heading up to the next named heading."""
-
-    heading: str
-    next_heading: str
-
-    def __post_init__(self) -> None:
-        for heading in (self.heading, self.next_heading):
-            require(r"[ -~]{1,128}", heading, "license heading")
-            if not heading.strip():
-                raise ValueError("Empty license heading")
-        if self.heading == self.next_heading:
-            raise ValueError("License headings must be distinct")
-
-
-@dataclass(frozen=True)
 class Asset:
     url: str
     binary: str
@@ -65,17 +53,7 @@ class Asset:
     def __post_init__(self) -> None:
         if not filename(self.url).endswith((*TAR_SUFFIXES, ".zip")):
             raise ValueError("Unsupported command archive format")
-        for path in (self.binary, self.license_file):
-            require(r"[A-Za-z0-9_+./-]+", path, "archive member")
-            if any(part in ("", ".", "..") for part in path.split("/")):
-                raise ValueError("Invalid member path")
-        if self.binary == self.license_file:
-            raise ValueError("License and executable must be distinct")
-        if self.license_section is not None and not isinstance(
-            self.license_section, LicenseSection
-        ):
-            raise ValueError("Expected a LicenseSection")
-        require(r"[A-Za-z0-9][A-Za-z0-9_+-]*(\.exe)?", self.command, "command")
+        BinaryLayout(self.binary, self.license_file, self.license_section)
         if self.sha256 is not None:
             Pin(self.url, self.sha256)
 

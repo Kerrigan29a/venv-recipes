@@ -1,0 +1,8 @@
+{
+  "format": "venv-recipes-sdk-1",
+  "platform": "win_amd64",
+  "receipt_sha256": "96d66c6150edb1452111bb5538851ef050b73f0b3f0aba130ff745078b30d8a9",
+  "sha256": "d32fac0b088b92c35df5c230fd5e8a71f3b68c5196c5c53dd349cbcb989e1847",
+  "url": "https://go.dev/dl/go1.27.5.windows-amd64.zip",
+  "version": "1.27.5"
+}

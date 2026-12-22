@@ -4,10 +4,11 @@ import subprocess
 import tarfile
 import tempfile
 import zipfile
+from dataclasses import replace
 from http.client import HTTPException
 from pathlib import Path
 
-from . import filename
+from . import BinaryTemplate, filename
 from ._parallel import workers
 from .build import build, native_package
 from .integrity import audit as audit_environment
@@ -22,7 +23,7 @@ from .manager import (
     sdk_hash,
     verify_manager,
 )
-from .platforms import index_platform
+from .platforms import index_platform, native_tag
 from .sources import digest as sha256_digest
 from .sources import download
 from .verify import verify
@@ -210,7 +211,14 @@ def main() -> None:
             if package.manager:
                 print(f"{'any':30} {'manager':18} {package.name}")
                 for tag, template in package.manager.targets.items():
-                    print(f"{tag:30} {'managed SDK':18} {template.archive}")
+                    label = (
+                        "managed command"
+                        if isinstance(template, BinaryTemplate)
+                        else "managed SDK"
+                    )
+                    print(f"{tag:30} {label:18} {template.archive}")
+                for selector, template in package.manager.archives.items():
+                    print(f"{selector:30} {'archive':18} {template.archive}")
             for tag, asset in package.targets.items():
                 public = (
                     not package.local_only
@@ -242,13 +250,24 @@ def main() -> None:
                 print(f"{digest}  {path}")
         elif args.action == "build":
             package = load(args.recipe)
-            if args.native:
+            if args.native and not package.manager:
                 package = native_package(package, args.native)
             with tempfile.TemporaryDirectory() as work:
                 source = args.from_dir
                 if package.manager and not args.manager:
+                    host_tag = None
+                    if args.native:
+                        if args.native not in package.manager.archives:
+                            raise ValueError(f"Unknown archive selector: {args.native}")
+                        host_tag = native_tag(args.native)
+                    elif args.platform in package.manager.archives:
+                        raise ValueError(
+                            "Use fetch --platform or build --native for an archive"
+                        )
                     platforms = (
-                        list(package.manager.targets) if args.all else [args.platform]
+                        list(package.manager.targets)
+                        if args.all
+                        else [args.native or args.platform]
                     )
                     resolved = resolve_sdks(
                         package.manager,
@@ -261,6 +280,9 @@ def main() -> None:
                         source = Path(work)
                         for target in resolved:
                             save_sdk(package.manager, target, source, None)
+                    if host_tag:
+                        platforms = [host_tag]
+                        resolved = [replace(resolved[0], tag=host_tag)]
                     package = local_sdk(package, resolved)
                 else:
                     if args.sha256 or args.sdk_version:

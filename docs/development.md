@@ -22,7 +22,7 @@ Ruff handles formatting, imports and basic correctness. ty checks the editor and
 
 Support for macOS, Windows and Linux is required. CI runs on Linux x86-64 and ARM64, macOS Apple silicon and Windows x86-64. Each runner reproduces every public manager wheel from the catalog and compares it with its reviewed hash. It also checks the external inventory and exercises download recovery.
 
-The integration test installs a synthetic manager under Python 3.9 and 3.14. A simulated socket timeout triggers a retry. The process then stops partway through a transfer. A second process must request only the remaining bytes, verify the result and install it. To exercise a second installed interpreter locally, set `VENV_RECIPES_TEST_PYTHON` to its absolute path.
+The integration test installs synthetic managers for both a whole SDK and a single command under Python 3.9 and 3.14. A simulated socket timeout triggers a retry. The process then stops partway through a transfer. A second process must request only the remaining bytes, verify the result and install it. To exercise a second installed interpreter locally, set `VENV_RECIPES_TEST_PYTHON` to its absolute path.
 
 Before rolling out a new provider, test real downloads, launchers, verification and cleanup on the supported systems. Cover architectures outside the CI matrix separately. Keep large SDKs out of routine PR tests.
 
@@ -35,6 +35,12 @@ uv run --locked --python 3.14 mypy --python-version 3.14
 ```
 
 Use fresh output directories for integration tests. A build intentionally refuses to overwrite a wheel. To validate a release, install the engine wheel in a separate environment and run the installed command outside the source tree. Check that the source distribution contains the recipes, plugins, release scripts, tests and guides. The source distribution excludes historical research notes and large local SDK artifacts. The engine wheel contains the shared launcher. Each generated package ships only its declared settings and optional plugin alongside the launcher.
+
+## Reproduce earlier manager builds
+
+A published wheel has immutable bytes. The generator reconstructs plain GitHub SDK policies with manifest schema 2. Schema 3 covers single-command layouts, JSON catalogs, release checksum lists, additional archive selectors and manylinux tags. The verifier derives the schema from the approved policy and compares the entire wheel.
+
+The [schema 2 templates](../venv_recipes/_compat/v2/) preserve the earlier Python sources only where the two runtimes differ. Keep them byte-for-byte reproducible. Before changing another shared file, check which public wheels include it. Preserve its previous source for the older schema or plan a new release of every affected manager. Test the generator installed from its own distribution as well as the checkout.
 
 ## Adding an archive format
 
