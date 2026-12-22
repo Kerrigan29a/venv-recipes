@@ -137,6 +137,7 @@ class CatalogReleaseTests(unittest.TestCase):
 
     def test_readback_waits_for_replication(self) -> None:
         error = urllib.error.HTTPError("https://example.org", 503, "", Message(), None)
+        self.addCleanup(error.close)
         with (
             patch.object(
                 catalog,
