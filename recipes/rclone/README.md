@@ -6,14 +6,14 @@ The [official GitHub release](https://github.com/rclone/rclone/releases/tag/v1.7
 
 ## Build and install
 
-Use a reviewed copy of [Wheel Recipes](https://github.com/Kerrigan29a/pypi_tools/blob/main/README.md) with Python 3.11 or newer. Run from the repository root with a fresh output directory. This example targets macOS Intel. See the [recipe](https://github.com/Kerrigan29a/pypi_tools/blob/main/recipes/rclone/recipe.py) for all archive names, pins and platform tags.
+Use a reviewed copy of [Wheel Recipes](https://github.com/Kerrigan29a/wheel-recipes/blob/main/README.md) with Python 3.11 or newer. Run from the repository root with a fresh output directory. This example targets macOS Intel. See the [recipe](https://github.com/Kerrigan29a/wheel-recipes/blob/main/recipes/rclone/recipe.py) for all archive names, pins and platform tags.
 
 ```bash
 python3.14 -m wheel_recipes build recipes/rclone --platform macosx_15_0_x86_64 --out-dir dist/new
-wheel=dist/new/local_rclone-1.76.1.post3-py3-none-macosx_15_0_x86_64.whl
+wheel=dist/new/local_rclone-1.76.1.post4-py3-none-macosx_15_0_x86_64.whl
 ```
 
-Add `--from-dir inputs` to reuse local originals with their exact filenames. For the [optional verification](https://github.com/Kerrigan29a/pypi_tools/blob/main/docs/security.md), obtain the original archive independently and put it in `inputs/`. Follow [rclone’s release signing instructions](https://rclone.org/release_signing/) to authenticate SHA256SUMS with OpenPGP, then locate the exact ZIP name. The expected full fingerprint at review was `FBF737ECE9F8AB18604BD2AC93935E02FF3B54FA`. The verifier's checksum option does not perform this signature check.
+Add `--from-dir inputs` to reuse local originals with their exact filenames. For the [optional verification](https://github.com/Kerrigan29a/wheel-recipes/blob/main/docs/security.md), obtain the original archive independently and put it in `inputs/`. Follow [rclone’s release signing instructions](https://rclone.org/release_signing/) to authenticate SHA256SUMS with OpenPGP, then locate the exact ZIP name. The expected full fingerprint at review was `FBF737ECE9F8AB18604BD2AC93935E02FF3B54FA`. The verifier's checksum option does not perform this signature check.
 
 The runtime digest below covers the distribution name, launcher settings and any plugin source. Get it from an independently reviewed copy of this recipe before trusting a downloaded wheel.
 
@@ -39,4 +39,4 @@ The [ordinary locations](https://rclone.org/docs/#config-config-file) include a 
 
 **Unmount and finish pending transfers before cleanup.** A VFS cache may contain unsent data. Removing bisync state can require a resync. The cleaner leaves local destinations, remote files, logs requested by path and provider grants untouched. Use absolute paths for data. The child process has a private home.
 
-Stop the tool first. Use `local-rclone-clean` to preview cache and temporary paths. Add `--apply` to delete them. Use `--all --apply` only if you intend to delete the entire private configuration, credentials, data and inventories for this package. See [cleanup and limits](https://github.com/Kerrigan29a/pypi_tools/blob/main/docs/storage.md).
+Stop the tool first. Use `local-rclone-clean` to preview cache and temporary paths. Add `--apply` to delete them. Use `--all --apply` only if you intend to delete the entire private configuration, credentials, data and inventories for this package. See [cleanup and limits](https://github.com/Kerrigan29a/wheel-recipes/blob/main/docs/storage.md).

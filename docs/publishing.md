@@ -15,15 +15,15 @@ On the first push all recipes count as additions. Renames select the new path. D
 
 Use [Trusted Publishing](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/) on each index. Sign in to [TestPyPI](https://test.pypi.org/manage/account/publishing/) and [PyPI](https://pypi.org/manage/account/publishing/) separately. For a new name add a pending GitHub publisher. For an existing project you control use its [publishing settings](https://docs.pypi.org/trusted-publishers/adding-a-publisher/). Pending publishers do not reserve names.
 
-Enter owner `Kerrigan29a`, repository `pypi_tools`, workflow filename `publish.yml` and the exact environment for that index. The environment is part of the trust binding. Each upload job has a separate identity. No password or permanent PyPI token belongs in GitHub.
+Enter owner `Kerrigan29a`, repository `wheel-recipes`, workflow filename `publish.yml` and the exact environment for that index. The environment is part of the trust binding. Each upload job has a separate identity. No password or permanent PyPI token belongs in GitHub.
 
 Until the first successful upload, look for the pending publisher in the account's **Publishing** section. The **Projects** page can remain empty even with all the permissions configured. GitHub preview artifacts alone never create an index project.
 
 Use `testpypi-<distribution>` for TestPyPI on the `main` branch and `pypi-<distribution>` for PyPI on tags matching `<directory>-v*`. See the [recipe catalog](../recipes/README.md) for the current names and environment bindings.
 
-In [GitHub environments](https://github.com/Kerrigan29a/pypi_tools/settings/environments), select only the corresponding branch or tag for each environment. Use [rulesets and environment protections](https://docs.pypi.org/trusted-publishers/security-model/) to restrict tag creation and changes to `main` and release workflows. Consider an independent reviewer for production.
+In [GitHub environments](https://github.com/Kerrigan29a/wheel-recipes/settings/environments), select only the corresponding branch or tag for each environment. Use [rulesets and environment protections](https://docs.pypi.org/trusted-publishers/security-model/) to restrict tag creation and changes to `main` and release workflows. Consider an independent reviewer for production.
 
-In [Actions variables](https://github.com/Kerrigan29a/pypi_tools/settings/variables/actions) set the repository variable `TESTPYPI_PROJECTS` to a comma-separated list of configured distribution names. An absent variable gives a build-only preview on `main`. Re-run **all jobs** for the original push after enabling a project to stage its first version. Production requires its own publisher, matching TestPyPI files and a new release tag.
+In [Actions variables](https://github.com/Kerrigan29a/wheel-recipes/settings/variables/actions) set the repository variable `TESTPYPI_PROJECTS` to a comma-separated list of configured distribution names. An absent variable gives a build-only preview on `main`. Re-run **all jobs** for the original push after enabling a project to stage its first version. Production requires its own publisher, matching TestPyPI files and a new release tag.
 
 ## Release one project
 

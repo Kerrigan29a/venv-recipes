@@ -20,7 +20,7 @@ def rclone(target: str) -> Asset:
 recipe = Package(
     name="local-rclone",
     version=version,
-    revision=3,
+    revision=4,
     runtime=Runtime(
         directories={
             "RCLONE_CACHE_DIR": "cache/rclone",

@@ -24,7 +24,7 @@ Run `python3 -I -B examples/observe_files.py`. The program uses a temporary dire
 | Rename `next.tmp` to `kept.txt` | Only `kept.txt` appeared. | One final directory notification covered the remaining workload. | `openat` and `rename` showed both names. |
 | Helper creates `from-child.txt` | The file appeared without a writer identity. | A sample of the parent alone cannot establish the helper's activity. | Following descendants exposed `openat` and `utimensat`. |
 
-Measured on Intel macOS 15.7.4 and an [Ubuntu 24.04 GitHub runner](https://github.com/Kerrigan29a/pypi_tools/actions/runs/51037077372/job/157575516366), using Python 3.14. On this Mac `fs_usage` required root, and a separate FSEvents stream for a private directory failed to start. No privileged trace was collected. Windows coverage below is based on documentation.
+Measured on Intel macOS 15.7.4 and an [Ubuntu 24.04 GitHub runner](https://github.com/Kerrigan29a/wheel-recipes/actions/runs/51037077372/job/157575516366), using Python 3.14. On this Mac `fs_usage` required root, and a separate FSEvents stream for a private directory failed to start. No privileged trace was collected. Windows coverage below is based on documentation.
 
 ## Options and tradeoffs
 

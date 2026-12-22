@@ -20,7 +20,7 @@ def go(platform: str, sha256: str) -> SDK:
 recipe = Package(
     name="local-go",
     version=version,
-    revision=3,
+    revision=4,
     runtime=Runtime(
         directories={
             "GOPATH": "data/go",

@@ -18,7 +18,7 @@ def lean(platform: str, sha256: str) -> SDK:
 recipe = Package(
     name="local-lean",
     version=version,
-    revision=3,
+    revision=4,
     runtime=Runtime(
         directories={
             "LAKE_CACHE_DIR": "cache/lake",

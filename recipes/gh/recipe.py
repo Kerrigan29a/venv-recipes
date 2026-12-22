@@ -20,7 +20,7 @@ def gh(target: str) -> Asset:
 recipe = Package(
     name="local-gh",
     version=version,
-    revision=3,
+    revision=4,
     runtime=Runtime(
         directories={"GH_CONFIG_DIR": "config/gh"},
         variables={

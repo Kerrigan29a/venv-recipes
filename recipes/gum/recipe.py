@@ -20,7 +20,7 @@ def gum(target: str) -> Asset:
 recipe = Package(
     name="local-gum",
     version=version,
-    revision=3,
+    revision=4,
     runtime=Runtime(),
     license="MIT",
     checksums=Pin(

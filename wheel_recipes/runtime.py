@@ -41,10 +41,10 @@ def runtime_files(package: Package, tag: str, info: str) -> dict[str, bytes]:
 def description(package: Package) -> str:
     header = "Requires-Python: >=3.9\n" if package.runtime else ""
     return (
-        header + "Project-URL: Source, https://github.com/Kerrigan29a/pypi_tools\n"
+        header + "Project-URL: Source, https://github.com/Kerrigan29a/wheel-recipes\n"
         "Description-Content-Type: text/markdown\n\n"
         "Unofficial redistribution. A normal pip or uv install skips the comparison "
         "with the original release. [Verify the wheel before installation]"
-        "(https://github.com/Kerrigan29a/pypi_tools/blob/main/docs/security.md).\n\n"
+        "(https://github.com/Kerrigan29a/wheel-recipes/blob/main/docs/security.md).\n\n"
         + (package.readme or f"# {package.name}\n")
     )

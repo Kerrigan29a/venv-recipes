@@ -6,16 +6,16 @@ The [Lean release](https://github.com/leanprover/lean4/releases/tag/v4.37.1) inc
 
 ## Build and install
 
-Use a reviewed copy of [Wheel Recipes](https://github.com/Kerrigan29a/pypi_tools/blob/main/README.md) with Python 3.11 or newer. Run from the repository root with a fresh output directory. This example targets macOS Intel. See the [recipe](https://github.com/Kerrigan29a/pypi_tools/blob/main/recipes/lean/recipe.py) for all archive names, pins and platform tags.
+Use a reviewed copy of [Wheel Recipes](https://github.com/Kerrigan29a/wheel-recipes/blob/main/README.md) with Python 3.11 or newer. Run from the repository root with a fresh output directory. This example targets macOS Intel. See the [recipe](https://github.com/Kerrigan29a/wheel-recipes/blob/main/recipes/lean/recipe.py) for all archive names, pins and platform tags.
 
 ```bash
 python3.14 -m wheel_recipes build recipes/lean --platform macosx_13_0_x86_64 --out-dir dist/new
-wheel=dist/new/local_lean-4.37.1.post3-py3-none-macosx_13_0_x86_64.whl
+wheel=dist/new/local_lean-4.37.1.post4-py3-none-macosx_13_0_x86_64.whl
 ```
 
-Add `--from-dir inputs` to reuse local originals with their exact filenames. For the [optional verification](https://github.com/Kerrigan29a/pypi_tools/blob/main/docs/security.md), obtain the original archive independently and put it in `inputs/`. Compare the tar.zst digest with the corresponding asset in the [upstream release data](https://api.github.com/repos/leanprover/lean4/releases/tags/v4.37.1). On Python 3.11–3.13 install the generator with its zstd extra. Python 3.14 and newer use the standard library decoder where available.
+Add `--from-dir inputs` to reuse local originals with their exact filenames. For the [optional verification](https://github.com/Kerrigan29a/wheel-recipes/blob/main/docs/security.md), obtain the original archive independently and put it in `inputs/`. Compare the tar.zst digest with the corresponding asset in the [upstream release data](https://api.github.com/repos/leanprover/lean4/releases/tags/v4.37.1). On Python 3.11–3.13 install the generator with its zstd extra. Python 3.14 and newer use the standard library decoder where available.
 
-The runtime digest below covers the distribution name, launcher settings and any plugin source. Get it from an independently reviewed copy of this recipe before trusting a downloaded wheel. Review [plugin.py](https://github.com/Kerrigan29a/pypi_tools/blob/main/recipes/lean/plugin.py) as well. It runs with your permissions when you invoke the installed tool or its cleaner.
+The runtime digest below covers the distribution name, launcher settings and any plugin source. Get it from an independently reviewed copy of this recipe before trusting a downloaded wheel. Review [plugin.py](https://github.com/Kerrigan29a/wheel-recipes/blob/main/recipes/lean/plugin.py) as well. It runs with your permissions when you invoke the installed tool or its cleaner.
 
 ```bash
 python3.14 -m wheel_recipes verify "$wheel" \
@@ -37,4 +37,4 @@ Install in a virtual environment and run `lean --version` and `lake --version`. 
 
 **Before removing the environment**, run `local-lean-clean --project .` in the same project directory used for `lake`. Add `--apply` to delete listed files created under `.lake/build` and `.lake/config` that still match the recorded file identity, size and timestamps. Stop concurrent builds first. New directories are removed only if empty. Pre-existing or changed files, existing directories, dependency checkouts in `.lake/packages`, manifests, custom output paths and outputs of user code stay in place. The inventory is local to this environment.
 
-Stop the tool first. Use `local-lean-clean` to preview cache and temporary paths. Add `--apply` to delete them. Use `--all --apply` only if you intend to delete the entire private configuration, credentials, data and inventories for this package. See [cleanup and limits](https://github.com/Kerrigan29a/pypi_tools/blob/main/docs/storage.md).
+Stop the tool first. Use `local-lean-clean` to preview cache and temporary paths. Add `--apply` to delete them. Use `--all --apply` only if you intend to delete the entire private configuration, credentials, data and inventories for this package. See [cleanup and limits](https://github.com/Kerrigan29a/wheel-recipes/blob/main/docs/storage.md).
