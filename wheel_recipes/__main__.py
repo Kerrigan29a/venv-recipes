@@ -5,6 +5,7 @@ import zipfile
 from pathlib import Path
 
 from . import filename
+from ._parallel import default_workers
 from .build import build, native_package
 from .downloader import manifest, sdk_hash, verify_downloader
 from .integrity import audit as audit_environment
@@ -136,7 +137,10 @@ def main() -> None:
 
     for command in (capture, scan):
         command.add_argument(
-            "--jobs", type=int, default=1, help="File hashing threads (1-32, default 1)"
+            "--jobs",
+            type=int,
+            default=default_workers(),
+            help="File hashing threads (1-32, default %(default)s)",
         )
     args = parser.parse_args()
     try:

@@ -142,7 +142,7 @@ Use this optional check before a sensitive build or when investigating unexpecte
   --venv .venv --baseline approved-environment.json --sha256 "$APPROVED_SHA256"
 ```
 
-Add `--jobs 4` to either command to read independent files with four threads. The default is one thread. Use a value from 1 to 32. The number of workers does not affect the inventory format or its digest. Both commands use the generator’s Python 3.11+ interpreter, even when the target uses Python 3.9.
+Add `--jobs 4` to either command to read independent files with four threads. The default is up to four threads, limited by available CPUs. Use `--jobs 1` for a sequential scan. Use a value from 1 to 32. The number of workers does not affect the inventory format or its digest. Both commands use the generator’s Python 3.11+ interpreter, even when the target uses Python 3.9.
 
 The verifier never launches the target interpreter. It reads all regular files, including SDK libraries, launchers, dependencies, `.pth` files, bytecode, settings and caches. It records file types, permission bits and owner IDs as reported by the OS. It hashes symlink destinations as link text without following links. Unsupported special files and junctions stop the scan. The limits are 500,000 paths and a 128 MiB inventory.
 

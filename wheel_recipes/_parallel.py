@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Iterable, Iterator
 from itertools import islice
 from typing import TypeVar
 
 _T = TypeVar("_T")
 _U = TypeVar("_U")
+
+
+def default_workers() -> int:
+    available = getattr(os, "process_cpu_count", os.cpu_count)()
+    return min(4, available or 1)
 
 
 def ordered_map(
