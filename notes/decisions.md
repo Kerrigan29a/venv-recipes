@@ -10,7 +10,7 @@ The native packages have a separate compatibility policy. They use `py3-none-PLA
 
 ## Static analysis and testing
 
-Use Ruff with rules E4, E7, E9, F and I, double quotes and 88 columns. ty handles fast feedback and reports uncertain imports, attributes and references. In the full check, warnings fail the command. mypy checks complete function signatures, generic arguments, return types, equality and unreachable code. The four source areas are the engine, recipes, examples and tests. The package ships `py.typed` so a consumer's checker can use the DSL annotations.
+Use Ruff with rules E4, E7, E9, F and I, double quotes and 88 columns. ty handles fast feedback and reports uncertain imports, attributes and references. In the full check, warnings fail the command. mypy checks complete function signatures, generic arguments, return types, equality and unreachable code. The four source areas are the engine, recipes, release scripts and tests. The package ships `py.typed` so a consumer's checker can use the DSL annotations.
 
 Keep development tools in the `dev` group. They are unnecessary for running the generator or the packaged commands. Use the same minimum Python target for all three checkers and separate runs for newer interpreter behavior.
 

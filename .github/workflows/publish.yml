@@ -38,9 +38,6 @@ jobs:
           .venv/bin/ty check --error-on-warning
           .venv/bin/mypy
       - run: .venv/bin/python -W error -m unittest discover -s tests -v
-      - name: Compare filesystem observations on a synthetic workload
-        if: matrix.python == '3.14'
-        run: .venv/bin/python -I -B examples/observe_files.py
 
   plan:
     if: >-

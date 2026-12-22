@@ -2,7 +2,7 @@
 
 Unofficial redistribution of GitHub CLI 2.108.0 for macOS, Linux and Windows on Intel and ARM64. A normal pip or uv installation skips upstream verification.
 
-The [official release](https://github.com/cli/cli/releases/tag/v2.108.0) provides ZIP and tar.gz archives. The recipe pins the upstream checksum list. Review the [independent provenance example](https://github.com/Kerrigan29a/wheel-recipes/blob/main/recipes/gh/examples/README.md) to compare release attestations and command bytes.
+The [official release](https://github.com/cli/cli/releases/tag/v2.108.0) provides ZIP and tar.gz archives. The recipe pins the upstream checksum list.
 
 ## Build and install
 

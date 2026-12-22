@@ -2,7 +2,7 @@
 
 Write code, comments, CLI messages, documentation and research notes in English. Put supported workflows in `docs/`. Keep design tradeoffs, research and dated measurements in `notes/`.
 
-Keep all tool-specific code, documentation, examples and tests in `recipes/<project>/`. The shared engine and release planner work without a catalog. Use synthetic tools for engine tests. The [catalog test loader](../tests/test_catalog.py) includes each recipe's `test_*.py` modules in the normal test command. Test doubles can exercise hooks without downloading a release.
+Keep all tool-specific code, documentation and tests in `recipes/<project>/`. The shared engine and release planner work without a catalog. Use synthetic tools for engine tests. The [catalog test loader](../tests/test_catalog.py) includes each recipe's `test_*.py` modules in the normal test command. Test doubles can exercise hooks without downloading a release.
 
 Use an isolated environment. The `dev` dependency group pins the three checkers. Use `uv lock --check` to validate the lock file before running them. The `zstd` extra enables Zstandard archive tests on Python 3.11–3.13. On Python 3.14 and later this extra installs nothing.
 
@@ -16,7 +16,7 @@ uv run --locked --extra zstd python -m unittest discover -s tests -v
 uv build --out-dir dist/engine
 ```
 
-Ruff handles formatting, imports and basic correctness. ty checks the editor and command-line view of the project. mypy enforces complete annotations and checks the public recipe API. Both checkers use the package, recipes, CI scripts, examples and tests as their default scope. The three tools target Python 3.11, matching `requires-python`. Run `uv run --locked ruff format .` to apply formatting.
+Ruff handles formatting, imports and basic correctness. ty checks the editor and command-line view of the project. mypy enforces complete annotations and checks the public recipe API. Both checkers use the package, recipes, CI scripts and tests as their default scope. The three tools target Python 3.11, matching `requires-python`. Run `uv run --locked ruff format .` to apply formatting.
 
 The tests use small synthetic archives and simulated HTTP responses. The suite also exercises command-line verification without running a recipe, corrupted archives and wheels, unsafe paths, SDK links and POSIX launchers. Without a Zstandard implementation the compression round trip is skipped. Test the standard library implementation separately if Python 3.14 is available.
 
@@ -26,7 +26,7 @@ uv run --locked --python 3.14 ty check --python-version 3.14 --error-on-warning
 uv run --locked --python 3.14 mypy --python-version 3.14
 ```
 
-Use fresh output directories for integration tests. A build intentionally refuses to overwrite a wheel. To validate a release, install the engine wheel in a separate environment and run the installed command outside the source tree. Check that the source distribution contains the recipes, plugins, examples, tests and guides. The source distribution excludes historical research notes and large local SDK artifacts. The engine wheel contains the shared launcher. Each generated package ships only its declared settings and optional plugin alongside the launcher.
+Use fresh output directories for integration tests. A build intentionally refuses to overwrite a wheel. To validate a release, install the engine wheel in a separate environment and run the installed command outside the source tree. Check that the source distribution contains the recipes, plugins, release scripts, tests and guides. The source distribution excludes historical research notes and large local SDK artifacts. The engine wheel contains the shared launcher. Each generated package ships only its declared settings and optional plugin alongside the launcher.
 
 ## Adding an archive format
 

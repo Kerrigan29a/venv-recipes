@@ -1,6 +1,6 @@
 # Finding files written by native tools
 
-22 December 2026 · [Reproducible experiment](../examples/observe_files.py) · [Storage policy](../docs/storage.md)
+22 December 2026 · [Storage policy](../docs/storage.md)
 
 ## Recommendation
 
@@ -15,7 +15,7 @@ For this project, run a small disposable-directory test for every new or updated
 
 ## A small experiment that distinguishes the methods
 
-Run `python3 -I -B examples/observe_files.py`. The program uses a temporary directory, creates one pre-existing file, then starts a controlled worker. The worker opens and removes a temporary file, changes a file from three bytes to three bytes, renames a second temporary file and starts a helper that creates a file. The observer pauses the worker twice so the observations are repeatable. All test files and raw traces are discarded.
+The experiment started with one file in a temporary directory. A worker opened and removed a temporary file, changed a three-byte file without resizing it, renamed a second temporary file and started a helper that created a file. The observer paused the worker twice to record short-lived changes. The test files and raw traces were discarded.
 
 | Operation | Final names and hashes | macOS directory kqueue and lsof | Linux strace |
 |---|---|---|---|

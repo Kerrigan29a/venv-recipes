@@ -34,7 +34,7 @@ For **Go**, [`gorebuild`](https://go.dev/blog/rebuild) can compare releases with
 
 For **Lean**, the [4.37.1 release API](https://api.github.com/repos/leanprover/lean4/releases/tags/v4.37.1) reported `immutable: false` at review time. Its digest and asset share a release authority. Save reviewed pins outside that account, keep the original archive, and verify any available provenance against a preselected producer identity. [GitHub release immutability](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) would add protection against later edits. No independent Lean source rebuild or producer signature check was performed here.
 
-For **GitHub CLI**, the recipe pins a checksum list. The [separate provenance experiment](../recipes/gh/examples/README.md#evidence-and-limits) checked GitHub attestations. For **Gum**, the recipe also pins a Sigstore bundle. Within our CLI, only explicit `verify --identity ... --release ...` checks the signature with Cosign. The build hashes the bundle. Require proof that the signature check ran whenever the policy calls for it.
+For **GitHub CLI**, the recipe pins a checksum list. The [historical comparison](verification.md#github-cli-21080) checked GitHub attestations. For **Gum**, the recipe also pins a Sigstore bundle. Within our CLI, only explicit `verify --identity ... --release ...` checks the signature with Cosign. The build hashes the bundle. Require proof that the signature check ran whenever the policy calls for it.
 
 ## Threats and controls
 

@@ -1,6 +1,6 @@
 # Native binaries in a disposable virtual environment
 
-Investigation from 18 December 2026, updated after the SDK experiments on 21 December. See [the standalone GitHub CLI comparison](../recipes/gh/examples/README.md), [SDK instructions](../docs/recipes.md#sdks) and [distribution options](standards.md).
+Investigation from 18 December 2026, updated after the SDK experiments on 21 December. See [GitHub CLI verification results](verification.md#github-cli-21080), [SDK instructions](../docs/recipes.md#sdks) and [distribution options](standards.md).
 
 For one version per project, let the environment choose the executable. The key trust question is **when the user obtains the binary**. A pinned wheel hash covers everything inside that wheel. Anything fetched later needs an independent integrity check.
 
@@ -29,12 +29,12 @@ The investigation covered wheel contents, metadata, advertised commands and avai
 
 ## Building and publishing a wheel
 
-A [wheel](https://packaging.python.org/en/latest/specifications/binary-distribution-format/) is a ZIP archive with installation paths and metadata. The standalone command example produced this layout.
+A [wheel](https://packaging.python.org/en/latest/specifications/binary-distribution-format/) is a ZIP archive with installation paths and metadata. A wheel that installs a command directly can use this layout.
 
 ```text
-gh_local-2.108.0-py3-none-macosx_13_0_x86_64.whl
-├── gh_local-2.108.0.data/scripts/gh
-└── gh_local-2.108.0.dist-info/
+demo-1.2.3-py3-none-macosx_13_0_x86_64.whl
+├── demo-1.2.3.data/scripts/demo
+└── demo-1.2.3.dist-info/
     ├── METADATA
     ├── WHEEL
     ├── licenses/LICENSE
@@ -45,7 +45,7 @@ gh_local-2.108.0-py3-none-macosx_13_0_x86_64.whl
 
 Two layouts are common.
 
-1. Place an executable in `.data/scripts/` with execute permissions. The installer moves it to `.venv/bin/` or `.venv\Scripts\`. The program runs directly. Examples include the GitHub CLI wheel, Ruff 0.17.8 and [Maturin's bin mode](https://www.maturin.rs/bindings).
+1. Place an executable in `.data/scripts/` with execute permissions. The installer moves it to `.venv/bin/` or `.venv\Scripts\`. The program runs directly. Examples include the third-party `gh-cli-bin` wheel, Ruff 0.17.8 and [Maturin's bin mode](https://www.maturin.rs/bindings).
 2. Keep the executable, libraries and resources together. A Python package in `site-packages` can declare `[console_scripts]` in `entry_points.txt`. A wrapper can set variables or preserve the invocation name before calling `os.execv` on Unix or launching a subprocess on Windows. The standard provides no general post-install hook to recreate links. Wheel Recipes uses POSIX launchers for entire SDK trees installed under the environment's `share` directory.
 
 Before redistribution, authenticate the input, retain licenses and notices, and review the [PyPI terms](https://policies.python.org/pypi.org/Terms-of-Use/). Check architecture, dynamic dependencies and minimum OS versions before assigning [platform tags](https://packaging.python.org/en/latest/specifications/platform-compatibility-tags/). An archive labelled `linux-amd64` does not establish manylinux or musllinux compatibility.
@@ -109,7 +109,7 @@ A temporary Elan install without profile changes used two stub executables. `ela
 
 | Program | State worth checking |
 |---|---|
-| GitHub CLI | `GH_CONFIG_DIR` controls configuration. Even `gh --version` created `~/.local/state/gh/device-id` in the test. The [example](../recipes/gh/examples/README.md) redirects state and disables telemetry. [`gh auth login`](https://cli.github.com/manual/gh_auth_login) can store credentials in the OS keychain. |
+| GitHub CLI | `GH_CONFIG_DIR` controls configuration. Even `gh --version` created `~/.local/state/gh/device-id` in the test. The [recipe](../recipes/gh/README.md#storage-and-cleanup) redirects state and disables telemetry. [`gh auth login`](https://cli.github.com/manual/gh_auth_login) can store credentials in the OS keychain. |
 | Node | On Unix, `nodeenv --python-virtualenv .venv --node=24.24.0 --isolate-npm` changes activation. Reactivate it. Other packages may need [npm cache, user configuration and prefix settings](https://docs.npmjs.com/cli/npm/). Project `node_modules` and installation scripts have independent effects. |
 | Go | Point [`GOPATH`, `GOCACHE` and `GOMODCACHE`](https://pkg.go.dev/cmd/go#hdr-Environment_variables) at absolute environment paths. [`GOTOOLCHAIN=local`](https://go.dev/doc/toolchain) prevents automatic compiler switching. Modules may still be downloaded. |
 | govm | Set `GOVM_ROOT="$PWD/.venv/govm"`, prepend `$GOVM_ROOT/bin` to `PATH` and use `govm use --no-path VERSION`. Removing the active version in 0.1.0 while another remains can call `use` with defaults that edit shell profiles. |
