@@ -1,0 +1,102 @@
+import argparse
+import runpy
+import subprocess
+import tarfile
+import zipfile
+from pathlib import Path
+
+from . import SDK_COMMANDS, Package
+from .build import build
+from .verify import verify
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="wheel-recipes")
+    commands = parser.add_subparsers(dest="action", required=True)
+    pack = commands.add_parser(
+        "build", help="Execute a trusted Python recipe and create wheels"
+    )
+    pack.add_argument("recipe", type=Path)
+    targets = pack.add_mutually_exclusive_group(required=True)
+    targets.add_argument("--platform", help="Exact wheel platform tag")
+    targets.add_argument(
+        "--all", action="store_true", help="Build all declared platforms"
+    )
+    pack.add_argument(
+        "--from-dir", type=Path, help="Read local files instead of fetching URLs"
+    )
+    pack.add_argument("--out-dir", type=Path, default=Path("dist"))
+
+    audit = commands.add_parser(
+        "verify", help="Reconstruct a wheel without running its recipe"
+    )
+    audit.add_argument("wheel", type=Path)
+    audit.add_argument(
+        "--archive", required=True, type=Path, help="Original upstream archive"
+    )
+    kind = audit.add_mutually_exclusive_group(required=True)
+    kind.add_argument("--binary", help="Expected executable path inside the archive")
+    kind.add_argument(
+        "--sdk", choices=SDK_COMMANDS, help="Expected toolchain (requires --sha256)"
+    )
+    trust = audit.add_mutually_exclusive_group(required=True)
+    trust.add_argument("--sha256", help="Independently obtained SHA-256 of the archive")
+    trust.add_argument("--checksums", type=Path, help="Trusted local SHA-256 list")
+    trust.add_argument(
+        "--identity", help="Expected GitHub Actions signer of the list (needs cosign)"
+    )
+    audit.add_argument(
+        "--release", help="Expected OWNER/REPO@TAG, required with --identity"
+    )
+    audit.add_argument(
+        "--trusted-root", type=Path, help="Offline Sigstore root for cosign"
+    )
+    audit.add_argument(
+        "--requirements", type=Path, help="Write a hashed local wheel requirement"
+    )
+
+    args = parser.parse_args()
+    try:
+        if args.action == "build":
+            package = runpy.run_path(str(args.recipe)).get("recipe")
+            if not isinstance(package, Package):
+                raise ValueError("Expected a Package named 'recipe'")
+            platforms = list(package.targets) if args.all else [args.platform]
+            for path, digest in build(package, platforms, args.from_dir, args.out_dir):
+                print(f"{digest}  {path}")
+        else:
+            digest = verify(
+                args.wheel,
+                args.archive,
+                args.binary,
+                sdk=args.sdk,
+                sha256=args.sha256,
+                checksums=args.checksums,
+                identity=args.identity,
+                release=args.release,
+                trusted_root=args.trusted_root,
+            )
+            if args.requirements:
+                with args.requirements.open("x", encoding="utf-8") as file:
+                    file.write(
+                        f"{args.wheel.absolute().as_uri()} --hash=sha256:{digest}\n"
+                    )
+            print(
+                f"OK: {args.binary or args.sdk} matches the archive and the entire wheel was reproduced."
+            )
+            print(f"{digest}  {args.wheel}")
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        OSError,
+        EOFError,
+        zipfile.BadZipFile,
+        tarfile.TarError,
+        subprocess.SubprocessError,
+    ) as exc:
+        parser.exit(1, f"wheel-recipes: {exc}\n")
+
+
+if __name__ == "__main__":
+    main()

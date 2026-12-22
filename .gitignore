@@ -1,0 +1,15 @@
+.venv/
+.venv-demo/
+.venv-sdk/
+.venv-rclone/
+inputs/
+__pycache__/
+*.pyc
+dist/
+build/
+.ruff_cache/
+/.mypy_cache/
+
+.DS_Store
+.pypirc
+.env

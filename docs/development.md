@@ -1,0 +1,37 @@
+# Development
+
+Write code, comments, CLI messages, documentation and research notes in English. Put supported workflows in `docs/`. Keep design tradeoffs, research and dated measurements in `notes/`.
+
+Use an isolated environment. The `dev` dependency group pins the three checkers. Use `uv lock --check` to validate the lock file before running them. The `zstd` extra enables Lean archive tests on Python 3.11–3.13. On Python 3.14 and later this extra installs nothing.
+
+```bash
+uv sync --locked --python 3.11 --extra zstd
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked ty check --error-on-warning
+uv run --locked mypy
+uv run --locked --extra zstd python -m unittest discover -s tests -v
+uv build --out-dir dist/engine
+```
+
+Ruff handles formatting, imports and basic correctness. ty checks the editor and command-line view of the project. mypy enforces complete annotations and checks the public recipe API. Both checkers use the package, recipes, CI scripts, examples and tests as their default scope. The three tools target Python 3.11, matching `requires-python`. Run `uv run --locked ruff format .` to apply formatting.
+
+The tests use small synthetic archives and simulated HTTP responses. The suite also exercises command-line verification without running a recipe, corrupted archives and wheels, unsafe paths, SDK links and POSIX launchers. Without a Zstandard implementation the compression round trip is skipped. Test the standard library implementation separately if Python 3.14 is available.
+
+```bash
+uv run --locked --python 3.14 python -m unittest discover -s tests -v
+uv run --locked --python 3.14 ty check --python-version 3.14 --error-on-warning
+uv run --locked --python 3.14 mypy --python-version 3.14
+```
+
+Use fresh output directories for integration tests. A build intentionally refuses to overwrite a wheel. To validate a release, install the engine wheel in a separate environment and run the installed command outside the source tree. Check that the source distribution contains the recipes, examples, tests and guides. The source distribution excludes historical research notes and large local SDK artifacts. The standalone runtime and package descriptions ship with the generator so offline verification can reconstruct these bytes.
+
+## Adding an archive format
+
+Choose the official asset for each recipe and target based on its verification evidence, contents and download size. Add support for formats as recipes need them. A third-party decoder is fine in the disposable environment used to build or verify a wheel. For example, Lean uses the smaller tar.zst release even on Python versions that need the `zstd` extra.
+
+1. For a new tar compression method, register a reader in [archives.py](../wheel_recipes/archives.py). Commands and SDKs share these readers. Load the decoder only when a selected target needs it. Return a stream so large SDKs can be processed incrementally. A different container may need its own member and link handling.
+2. If a reader needs a package, review it, declare a pinned extra in [pyproject.toml](../pyproject.toml), update `uv.lock` and document the installation command. A future Brotli recipe could use this approach. Keep the choice of dependency in the trusted engine. Never install packages or import arbitrary modules named by a received wheel.
+3. Check that the reader is available before downloading, then verify the pinned archive bytes before decoding. Preserve size limits, path checks and deterministic reconstruction. Cover builds and verification with a small local archive. Test missing dependencies and unrelated targets too.
+
+The generated native wheels carry no decoder dependencies. Users who only install the finished wheels need no extra setup for the upstream format.

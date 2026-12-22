@@ -1,0 +1,220 @@
+"""Prepare changed recipe wheels on a read-only GitHub Actions runner."""
+
+import json
+import os
+import re
+import runpy
+import subprocess
+import tempfile
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from wheel_recipes import SDK, Package, filename
+from wheel_recipes.build import build
+from wheel_recipes.sdk import MAX_INPUT, copy_hash, wheel_parts
+from wheel_recipes.sources import MAX_ARCHIVE, MAX_EVIDENCE, MIB, bounded, fetch
+from wheel_recipes.verify import verify
+
+MAIN = "refs/heads/main"
+ZERO = "0" * 40
+TEST = "test.pypi.org"
+PRODUCTION = "pypi.org"
+MAX_UPLOAD = 100 * MIB
+RECIPE = r"[a-z][a-z0-9_-]*"
+
+
+def git(*args: str) -> str:
+    return subprocess.check_output(["git", *args], text=True).strip()
+
+
+def changed_recipes(before: str, ref: str) -> list[Path]:
+    """Compare both push endpoints, or the release commit with its first parent."""
+    if not re.fullmatch("[0-9a-f]{40}", before):
+        raise ValueError("Invalid push base")
+    tag = re.fullmatch(rf"refs/tags/({RECIPE})-v[0-9][0-9.post]*", ref)
+    if ref != MAIN:
+        if not tag or before != ZERO:
+            raise ValueError("Expected a new recipe release tag")
+        git("merge-base", "--is-ancestor", "HEAD", "refs/remotes/origin/main")
+        parents = git("rev-list", "--parents", "-n1", "HEAD").split()[1:]
+        before = parents[0] if parents else ZERO
+
+    if before == ZERO:
+        names = git("ls-tree", "-r", "--name-only", "-z", "HEAD", "--", "recipes")
+    else:
+        # A rename contributes its new path. Deletions never withdraw a release.
+        names = git(
+            "diff",
+            "--no-renames",
+            "--diff-filter=AM",
+            "--name-only",
+            "-z",
+            before,
+            "HEAD",
+            "--",
+            "recipes",
+        )
+    paths = [
+        Path(name)
+        for name in names.split("\0")
+        if re.fullmatch(rf"recipes/{RECIPE}\.py", name)
+    ]
+    if tag:
+        selected = Path("recipes") / f"{tag[1]}.py"
+        if selected not in paths:
+            raise ValueError("Tag a commit that changed the selected recipe")
+        return [selected]
+    return paths
+
+
+def load_recipe(path: Path, ref: str) -> Package:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"Expected a regular recipe file at {path}")
+    package = runpy.run_path(str(path)).get("recipe")
+    if not isinstance(package, Package) or package.name == "wheel-recipes":
+        raise ValueError(f"Expected a recipe distribution in {path}")
+    expected = f"refs/tags/{path.stem}-v{package.wheel_version}"
+    if ref not in (MAIN, expected):
+        raise ValueError(f"Expected tag {expected}")
+    return package
+
+
+def platforms(package: Package) -> list[str]:
+    tags = []
+    for tag, target in package.targets.items():
+        if tag.startswith("linux_"):
+            print(f"::notice::{package.name} {tag} is a local Linux target")
+        elif isinstance(target, SDK) and target.profile == "lean":
+            print(f"::warning::{package.name} {tag} exceeds the PyPI file limit")
+        else:
+            tags.append(tag)
+    return tags
+
+
+def download(package: Package, tags: list[str], directory: Path) -> None:
+    """Keep the original archives for reconstruction. build() checks every pin."""
+    for pin in (package.checksums, package.signature):
+        if pin:
+            (directory / filename(pin.url)).write_bytes(fetch(pin, None, MAX_EVIDENCE))
+    for tag in tags:
+        target = package.targets[tag]
+        limit = MAX_INPUT if isinstance(target, SDK) else MAX_ARCHIVE
+        path = directory / filename(target.url)
+        with urllib.request.urlopen(target.url, timeout=120) as response:
+            if not response.url.startswith("https://"):
+                raise ValueError("Expected an HTTPS response")
+            with path.open("xb") as file:
+                copy_hash(response, file, limit)
+
+
+def build_verified(
+    package: Package, tags: list[str], directory: Path, output: Path
+) -> dict[str, str]:
+    output.mkdir()
+    files = {}
+    for tag, (wheel, sha) in zip(
+        tags, build(package, tags, directory, output), strict=True
+    ):
+        if wheel != output / wheel_parts(package, tag)[2]:
+            raise ValueError(f"Unexpected wheel for {tag}")
+        if wheel.stat().st_size > MAX_UPLOAD:
+            raise ValueError(f"Wheel exceeds the upload limit for {wheel.name}")
+        target = package.targets[tag]
+        archive = directory / filename(target.url)
+        if isinstance(target, SDK):
+            actual = verify(wheel, archive, sdk=target.profile, sha256=target.sha256)
+        elif package.checksums:
+            sums = directory / filename(package.checksums.url)
+            actual = verify(wheel, archive, target.binary, checksums=sums)
+        else:
+            actual = verify(wheel, archive, target.binary, sha256=target.sha256)
+        if actual != sha:
+            raise ValueError(f"Reconstruction failed for {wheel.name}")
+        print(f"{sha}  {wheel.name}")
+        files[wheel.name] = sha
+    if set(output.iterdir()) != {output / name for name in files}:
+        raise ValueError("Unexpected files in wheel directory")
+    return files
+
+
+def published(host: str, package: Package) -> dict[str, str]:
+    url = f"https://{host}/pypi/{package.name}/{package.wheel_version}/json"
+    try:
+        with urllib.request.urlopen(url, timeout=30) as response:
+            release = json.loads(bounded(response, 4 * MIB))
+    except urllib.error.HTTPError as error:
+        error.close()
+        if error.code == 404:
+            return {}
+        raise
+    files = {}
+    for item in release["urls"]:
+        name = item["filename"]
+        if item["yanked"] or name in files:
+            raise ValueError(f"Yanked or duplicate file on {host} for {package.name}")
+        files[name] = item["digests"]["sha256"]
+    return files
+
+
+def pending(package: Package, files: dict[str, str], production: bool) -> set[str]:
+    """Retry partial releases only if every previously uploaded byte agrees."""
+    tested = published(TEST, package)
+    if production and tested != files:
+        raise ValueError("The complete set of wheel hashes must match TestPyPI")
+    existing = published(PRODUCTION, package) if production else tested
+    if not existing.items() <= files.items():
+        raise ValueError(
+            f"Conflicting release for {package.name}. Bump version or revision."
+        )
+    return files.keys() - existing.keys()
+
+
+def prepare(before: str, ref: str, enabled: set[str], output: Path) -> list[str]:
+    production = ref != MAIN
+    projects = []
+    seen = set()
+    output.mkdir()
+    for path in changed_recipes(before, ref):
+        package = load_recipe(path, ref)
+        if package.name in seen:
+            raise ValueError(f"Multiple recipes for {package.name}")
+        seen.add(package.name)
+        tags = platforms(package)
+        if not tags:
+            if production:
+                raise ValueError(f"No publishable targets for {package.name}")
+            continue
+        wheels = output / package.name
+        with tempfile.TemporaryDirectory() as temp:
+            download(package, tags, Path(temp))
+            files = build_verified(package, tags, Path(temp), wheels)
+        if not production and package.name not in enabled:
+            print(
+                f"::notice::{package.name} verified. Enable it in TESTPYPI_PROJECTS to upload."
+            )
+            continue
+        missing = pending(package, files, production)
+        for name in files.keys() - missing:
+            (wheels / name).unlink()
+        if missing:
+            projects.append(package.name)
+        else:
+            print(f"::notice::{package.name} {package.wheel_version} already matches")
+    return projects
+
+
+def main() -> None:
+    env = os.environ
+    projects = prepare(
+        env["PUSH_BEFORE"],
+        env["GITHUB_REF"],
+        {name.strip() for name in env.get("TESTPYPI_PROJECTS", "").split(",")},
+        Path(env["RUNNER_TEMP"]) / "release",
+    )
+    with Path(env["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as out:
+        print(f"projects={json.dumps(projects)}", file=out)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,5 @@
+Install in a virtual environment and run `rclone config paths`. The launcher uses `var/wheel-recipes/local-rclone/` inside the environment. The remotes file is `config/rclone.conf`, the cache is `cache/rclone` and temporary files use `tmp`. Existing remotes are hidden by default. Configuration can contain credentials. Back it up securely before deleting it.
+
+The [ordinary locations](https://rclone.org/docs/#config-config-file) include a file beside the executable, `~/.config/rclone/rclone.conf`, legacy `~/.rclone.conf` or Windows AppData. Cache defaults include `~/.cache/rclone`, `~/Library/Caches/rclone` and Windows LocalAppData. Flags such as `--config`, `--cache-dir`, `--temp-dir`, `--workdir` and `--log-file` can write elsewhere. Set `WHEEL_RECIPES_USE_SYSTEM=1` for ordinary settings.
+
+**Unmount and finish pending transfers before cleanup.** A VFS cache may contain unsent data. Removing bisync state can require a resync. The cleaner leaves local destinations, remote files, logs requested by path and provider grants untouched. Use absolute paths for data. The child process has a private home.

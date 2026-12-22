@@ -1,0 +1,35 @@
+"""GitHub CLI, including the flat layout of the Windows archive."""
+
+from wheel_recipes import Asset, Package, Pin
+
+version = "2.108.0"
+base = f"https://github.com/cli/cli/releases/download/v{version}"
+
+
+def gh(target: str) -> Asset:
+    stem = f"gh_{version}_{target}"
+    if target.startswith("windows"):
+        return Asset(f"{base}/{stem}.zip", "bin/gh.exe", "LICENSE")
+    ext = "tar.gz" if target.startswith("linux") else "zip"
+    return Asset(f"{base}/{stem}.{ext}", f"{stem}/bin/gh", f"{stem}/LICENSE")
+
+
+recipe = Package(
+    name="local-gh",
+    version=version,
+    revision=1,
+    runtime="gh",
+    license="MIT",
+    checksums=Pin(
+        f"{base}/gh_{version}_checksums.txt",
+        "4fd0bf8b248d6a2c9f8a2701af24241e577d0995c5bba6cdcc2e4cf81ed13cac",
+    ),
+    targets={
+        "macosx_13_0_x86_64": gh("macOS_amd64"),
+        "macosx_13_0_arm64": gh("macOS_arm64"),
+        "manylinux_2_17_x86_64": gh("linux_amd64"),
+        "manylinux_2_17_aarch64": gh("linux_arm64"),
+        "win_amd64": gh("windows_amd64"),
+        "win_arm64": gh("windows_arm64"),
+    },
+)

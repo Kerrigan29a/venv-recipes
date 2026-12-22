@@ -1,0 +1,12 @@
+# Project notes
+
+This directory holds dated research, decisions and experimental results. For current instructions use the [project README](../README.md) and [development guide](../docs/development.md).
+
+| Note | Scope |
+|---|---|
+| [Threat model](threat-model.md) | Supply chain threats, current safeguards, remaining risks, priorities and verification results |
+| [Native package research](research.md) | Package contents, version managers, cleanup and trust boundaries |
+| [Packaging standards](standards.md) | Alternatives for large SDKs, a static index and a pylock experiment |
+| [SDK compression](compression.md) | Lean archive choices, wheel installer compatibility and an XZ benchmark |
+| [Verification measurements](verification.md) | Artifact hashes, signatures and platform coverage for the original builds |
+| [Design decisions](decisions.md) | Python support, optional dependencies, checks and release policy |

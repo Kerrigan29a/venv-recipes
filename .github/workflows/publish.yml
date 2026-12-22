@@ -1,0 +1,103 @@
+name: Check and publish changed recipes
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['*-v[0-9]*']
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    if: github.event_name == 'pull_request' || !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.11', '3.14', '3.15']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+          enable-cache: false
+          python-version: ${{ matrix.python }}
+      - run: uv sync --locked --extra zstd
+      - name: Check formatting, lint and types
+        if: matrix.python == '3.11'
+        run: |
+          .venv/bin/ruff check .
+          .venv/bin/ruff format --check .
+          .venv/bin/ty check --error-on-warning
+          .venv/bin/mypy
+      - run: .venv/bin/python -W error -m unittest discover -s tests -v
+
+  prepare:
+    if: github.event_name == 'push' && !github.event.deleted
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      projects: ${{ steps.prepare.outputs.projects }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+          enable-cache: false
+          python-version: '3.14'
+      - name: Build and verify changed recipes
+        id: prepare
+        env:
+          PUSH_BEFORE: ${{ github.event.before }}
+          TESTPYPI_PROJECTS: ${{ vars.TESTPYPI_PROJECTS }}
+        run: uv run --no-project --python 3.14 python -m scripts.release
+      - name: Store verified distributions
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-wheels-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: ignore
+          retention-days: 1
+
+  publish:
+    needs: prepare
+    if: >-
+      github.event_name == 'push' && !github.event.deleted &&
+      (github.ref == 'refs/heads/main' || github.ref_type == 'tag') &&
+      needs.prepare.outputs.projects != '[]' && needs.prepare.outputs.artifact != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        project: ${{ fromJSON(needs.prepare.outputs.projects) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: ${{ github.ref_type == 'tag' && 'pypi' || 'testpypi' }}-${{ matrix.project }}
+      url: https://${{ github.ref_type == 'tag' && 'pypi.org' || 'test.pypi.org' }}/project/${{ matrix.project }}/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: release
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: release/${{ matrix.project }}/
+          repository-url: ${{ github.ref_type == 'tag' && 'https://upload.pypi.org/legacy/' || 'https://test.pypi.org/legacy/' }}
+          attestations: true

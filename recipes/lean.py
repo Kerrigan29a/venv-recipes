@@ -1,0 +1,36 @@
+"""Lean 4 and Lake. Pins from the leanprover/lean4 release asset digests."""
+
+from wheel_recipes import SDK, Package
+
+version = "4.37.1"
+base = f"https://github.com/leanprover/lean4/releases/download/v{version}"
+
+
+def lean(platform: str, sha256: str) -> SDK:
+    root = f"lean-{version}-{platform}"
+    return SDK(f"{base}/{root}.tar.zst", root, "lean", sha256)
+
+
+recipe = Package(
+    name="local-lean",
+    version=version,
+    revision=1,
+    runtime="lean",
+    license="Apache-2.0",
+    targets={
+        "macosx_13_0_x86_64": lean(
+            "darwin", "ec5de78c1ee5749b68de230e7181211d99ab79517b674d63f05ddeee94682b27"
+        ),
+        "macosx_13_0_arm64": lean(
+            "darwin_aarch64",
+            "0df6123af7fc756bd9f5688afebf700f1bf6412d997e581b27e341afb45c8a75",
+        ),
+        "linux_x86_64": lean(
+            "linux", "dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1"
+        ),
+        "linux_aarch64": lean(
+            "linux_aarch64",
+            "58a922df91f3ffb084639f0cacc2cf370716c520a41d26c2a4da7e22fc31078f",
+        ),
+    },
+)
