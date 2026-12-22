@@ -79,7 +79,7 @@ def go(platform: str) -> SDK:
 
 
 recipe = Package(
-    name="local-go",
+    name="go-toolchain",
     version=version,
     revision=4,
     runtime=Runtime(

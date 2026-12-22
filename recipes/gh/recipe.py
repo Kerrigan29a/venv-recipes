@@ -18,7 +18,7 @@ def gh(target: str) -> Asset:
 
 
 recipe = Package(
-    name="local-gh",
+    name="gh-binary",
     version=version,
     revision=4,
     runtime=Runtime(

@@ -4,6 +4,8 @@ Each project gets its own directory under [recipes](../recipes/). Put the defini
 
 Use a short directory name beginning with a lower-case letter, followed by lower-case letters, digits, underscores or hyphens. The directory identifies the recipe in Git. The `Package.name` field identifies its distribution on the index.
 
+Choose a [distribution name](https://docs.pypi.org/project-management/choosing-a-name/) that describes what the user installs. For example, `demo-binary` can ship a single executable and `demo-toolchain` a complete SDK. The name also determines the cleanup command and private storage directory for wrapped tools. Renaming a distribution changes its [runtime digest](security.md#approve-the-launcher).
+
 ## Command wheels
 
 This illustrative definition needs a real release URL and an independently verified digest before use.
@@ -12,7 +14,7 @@ This illustrative definition needs a real release URL and an independently verif
 from wheel_recipes import Asset, Package, Runtime
 
 recipe = Package(
-    name="local-demo",
+    name="demo-binary",
     version="1.2.3",
     license="MIT",
     runtime=Runtime(

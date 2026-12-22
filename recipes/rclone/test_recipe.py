@@ -23,7 +23,7 @@ class ReleaseLayoutTests(unittest.TestCase):
         recipe = load(Path(__file__).parent)
         self.assertEqual(len(recipe.targets), 11)
         self.assertEqual(len(recipe.archives), 18)
-        self.assertEqual(recipe.name, "local-rclone")
+        self.assertEqual(recipe.name, "rclone-binary")
         assert recipe.checksums is not None
         self.assertTrue(recipe.checksums.url.endswith("/SHA256SUMS"))
         for tag, asset in recipe.targets.items():
@@ -64,11 +64,11 @@ class ReleaseLayoutTests(unittest.TestCase):
                 digest(wheel.read_bytes()),
             )
             with zipfile.ZipFile(wheel) as z:
-                stem = f"local_rclone-{recipe.wheel_version}"
+                stem = f"rclone_binary-{recipe.wheel_version}"
                 info = f"{stem}.dist-info"
                 self.assertEqual(
                     z.read(
-                        f"{stem}.data/data/share/wheel-recipes/local-rclone/bin/{command}"
+                        f"{stem}.data/data/share/wheel-recipes/{recipe.name}/bin/{command}"
                     ),
                     b"program",
                 )
