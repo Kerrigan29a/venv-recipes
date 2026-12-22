@@ -40,7 +40,7 @@ Project outputs, system keychain entries and installer caches can outlive the en
 
 To add a tool or update a release, open a pull request with the [recipe](docs/recipes.md), package README and tests together in `recipes/<project>/`. Describe the official source and verification policy, check redistribution rights and document where the tool writes files.
 
-When a pull request merges into `main`, GitHub Actions builds the changed recipes, verifies the wheels and uploads eligible releases to TestPyPI. It checks every filename and SHA-256 digest there before publishing the same wheels to PyPI.
+When a pull request merges into `main`, GitHub Actions builds the changed recipes, verifies the wheels and uploads eligible releases to TestPyPI. It checks every filename and SHA-256 digest there before publishing the same wheels to PyPI. Maintainers can also [stop at TestPyPI and promote a release later](docs/publishing.md#stop-at-testpypi).
 
 ## Guides
 

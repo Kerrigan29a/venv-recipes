@@ -45,7 +45,7 @@ uv run --no-project --python 3.14 python -m unittest discover -s tests -v
 
 ## Rehearse without uploading
 
-Merge the setup changes into your own `main` while publication is paused. Choose **Actions → Check and publish changed recipes → Run workflow → main**. This [manual run](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) always previews the entire eligible catalog, even after you enable publishing. It requires no PyPI credentials.
+Merge the setup changes into your own `main` while publication is paused. Choose **Actions → Check and publish changed recipes → Run workflow → main**. Leave **promote** empty. This [manual run](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) previews the entire eligible catalog without PyPI credentials. An explicit [promotion](publishing.md#stop-at-testpypi) requires the active account-token model and a complete TestPyPI release.
 
 Expect successful checks, preparation and inspection for each eligible distribution, with both upload jobs skipped. Anyone with repository read access can [download the artifacts](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts). A preview checks public index records and cannot test upload credentials. If there are no artifacts, check [local-only targets](publishing.md#local-targets).
 

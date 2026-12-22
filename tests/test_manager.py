@@ -671,6 +671,31 @@ class ManagerTests(unittest.TestCase):
         ):
             release.prepare(self.package, release.MAIN, set(), base)
 
+    def test_promote_exact_manager_bytes_without_resolving_new_sdks(self) -> None:
+        name, raw = render_manager(self.package)
+        request = f"{PROJECT}=={self.package.wheel_version}"
+        files = {name: digest(raw)}
+        with (
+            patch.object(release, "resolve_sdks") as resolve,
+            patch.object(release, "published", return_value=files) as index,
+        ):
+            target = self.root / "approved"
+            self.assertEqual(
+                release.prepare(self.package, release.MAIN, set(), target, request),
+                "preview",
+            )
+            self.assertEqual((target / name).read_bytes(), raw)
+            index.assert_called_once_with(release.TEST, self.package)
+            for i, existing in enumerate(({}, {name: PIN}, {**files, "extra": PIN})):
+                index.return_value = existing
+                with self.assertRaisesRegex(ValueError, "match TestPyPI"):
+                    release.prepare(
+                        self.package, release.MAIN, set(), self.root / str(i), request
+                    )
+            with self.assertRaisesRegex(ValueError, "selected release"):
+                release.prepare(self.package, release.MAIN, set(), target, "other==1")
+            resolve.assert_not_called()
+
     def cli(self, *args: str) -> str:
         with (
             patch("sys.prefix", str(self.prefix)),

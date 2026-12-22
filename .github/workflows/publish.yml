@@ -2,7 +2,13 @@ name: Check and publish changed recipes
 
 on:
   pull_request:
-  workflow_dispatch:  # Read-only rehearsal of the catalog on main.
+  workflow_dispatch:
+    inputs:
+      promote:
+        description: "Exact project==version to promote from TestPyPI. Leave empty for a read-only rehearsal."
+        type: string
+        required: false
+        default: ""
   push:
     branches: [main]
     tags: ['*-v[0-9]*']
@@ -98,6 +104,8 @@ jobs:
       - id: plan
         env:
           PUSH_BEFORE: ${{ github.event_name == 'workflow_dispatch' && '0000000000000000000000000000000000000000' || github.event.before }}
+          PROMOTE: ${{ inputs.promote }}
+          PUBLISH_ON_MERGE: ${{ vars.PUBLISH_ON_MERGE }}
         run: python3 -m scripts.release
 
   prepare:
@@ -124,6 +132,7 @@ jobs:
         env:
           PROJECT: ${{ matrix.project }}
           RECIPE: ${{ matrix.recipe }}
+          PROMOTE: ${{ inputs.promote }}
           TESTPYPI_PROJECTS: ${{ vars.PUBLISH_ON_MERGE == '' && github.event_name == 'push' && vars.TESTPYPI_PROJECTS || '' }}
         run: uv run --no-project --python 3.14 python -m scripts.release
       - name: Store verified wheels for this recipe
@@ -207,6 +216,14 @@ jobs:
       targets: ${{ matrix.targets }}
       artifact: ${{ matrix.artifact }}
       publish: ${{ github.event_name == 'push' && vars.PUBLISH_ON_MERGE == 'true' && needs.uploads.outputs.merged == 'true' }}
+      promote: >-
+        ${{ vars.PUBLISH_ON_MERGE == 'true' && (
+          (github.event_name == 'push' && needs.uploads.outputs.merged == 'true' &&
+            github.event.head_commit.message != '' &&
+            !contains(github.event.head_commit.message, '[testpypi-only]')) ||
+          (github.event_name == 'workflow_dispatch' &&
+            inputs.promote == format('{0}=={1}', matrix.project, matrix.version))
+          ) }}
 
   publish:
     needs: uploads

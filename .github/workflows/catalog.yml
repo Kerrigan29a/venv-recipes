@@ -23,12 +23,15 @@ on:
       publish:
         type: boolean
         default: false
+      promote:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: catalog-${{ inputs.project }}-${{ inputs.version }}-${{ inputs.publish }}
+  group: catalog-${{ inputs.project }}-${{ inputs.version }}-${{ inputs.publish || inputs.promote }}
   cancel-in-progress: false
 
 jobs:
@@ -58,6 +61,11 @@ jobs:
           VERSION: ${{ inputs.version }}
           TARGETS: ${{ inputs.targets }}
         run: python3 -m scripts.catalog inspect
+      - name: Require a complete TestPyPI release for manual promotion
+        if: github.event_name == 'workflow_dispatch' && inputs.promote && steps.check.outputs.testpypi != 'none'
+        run: |
+          echo "::error::Manual promotion requires every verified wheel on TestPyPI."
+          exit 1
       - name: Store only wheels missing from testpypi
         if: steps.check.outputs.testpypi == 'subset'
         id: testpypi
@@ -114,7 +122,8 @@ jobs:
   verify-testpypi:
     needs: [inspect, testpypi]
     if: >-
-      !cancelled() && inputs.publish && github.event_name == 'push' &&
+      !cancelled() && ((inputs.publish && github.event_name == 'push') ||
+      (inputs.promote && github.event_name == 'workflow_dispatch')) &&
       github.ref == 'refs/heads/main' && needs.inspect.result == 'success' &&
       (needs.testpypi.result == 'success' ||
       (needs.testpypi.result == 'skipped' && needs.inspect.outputs.testpypi == 'none'))
@@ -135,7 +144,8 @@ jobs:
   pypi:
     needs: [inspect, verify-testpypi]
     if: >-
-      !cancelled() && inputs.publish && github.event_name == 'push' &&
+      !cancelled() && inputs.promote &&
+      ((inputs.publish && github.event_name == 'push') || github.event_name == 'workflow_dispatch') &&
       github.ref == 'refs/heads/main' && needs.inspect.result == 'success' &&
       needs.verify-testpypi.result == 'success' &&
       (needs.inspect.outputs.pypi == 'all' || needs.inspect.outputs.pypi == 'subset')
@@ -170,7 +180,8 @@ jobs:
   verify-pypi:
     needs: [inspect, verify-testpypi, pypi]
     if: >-
-      !cancelled() && inputs.publish && github.event_name == 'push' &&
+      !cancelled() && inputs.promote &&
+      ((inputs.publish && github.event_name == 'push') || github.event_name == 'workflow_dispatch') &&
       github.ref == 'refs/heads/main' && needs.inspect.result == 'success' &&
       needs.verify-testpypi.result == 'success' &&
       (needs.pypi.result == 'success' ||

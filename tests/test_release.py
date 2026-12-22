@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -149,6 +150,51 @@ class ReleaseTests(unittest.TestCase):
         self.commit()
         with self.assertRaisesRegex(ValueError, "Multiple recipes"):
             release.plan(release.ZERO, MAIN)
+
+    def test_promote_one_exact_eligible_release_on_main(self) -> None:
+        second = Path("recipes/second/recipe.py")
+        second.parent.mkdir()
+        second.write_text(DEMO.read_text().replace("local-demo", "local-second"))
+        self.commit()
+        requested = "local-second==1.2.3.post1"
+        self.assertEqual(len(release.plan(release.ZERO, MAIN)), 2)
+        (selected,) = release.plan(release.ZERO, MAIN, requested)
+        self.assertEqual(selected["recipe"], "second")
+        for value in ("local-demo", "local-second==1.2.3", "*", requested + "\n"):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "one"):
+                release.plan(release.ZERO, MAIN, value)
+        for before, ref in [(self.initial, MAIN), (release.ZERO, TAG)]:
+            with self.assertRaisesRegex(ValueError, "on main"):
+                release.plan(before, ref, requested)
+        with patch.object(release, "platforms", return_value=[]):
+            with self.assertRaisesRegex(ValueError, "one"):
+                release.plan(release.ZERO, MAIN, requested)
+
+    def test_promotion_requires_manual_dispatch_and_active_catalog(self) -> None:
+        output = Path("outputs")
+        env = {
+            "GITHUB_REF": MAIN,
+            "GITHUB_EVENT_NAME": "push",
+            "GITHUB_OUTPUT": str(output),
+            "PUSH_BEFORE": release.ZERO,
+            "PROMOTE": "local-demo==1.2.3.post1",
+            "PUBLISH_ON_MERGE": "true",
+        }
+        with patch.dict(os.environ, env):
+            with self.assertRaisesRegex(ValueError, "explicit manual"):
+                release.main()
+            os.environ["GITHUB_EVENT_NAME"] = "workflow_dispatch"
+            for value in ("false", ""):
+                os.environ["PUBLISH_ON_MERGE"] = value
+                with self.assertRaisesRegex(ValueError, "active catalog"):
+                    release.main()
+            self.assertFalse(output.exists())
+            os.environ["PUBLISH_ON_MERGE"] = "true"
+            release.main()
+            self.assertEqual(
+                json.loads(output.read_text().removeprefix("projects=")),
+                release.plan(release.ZERO, MAIN),
+            )
 
     def test_prepare_and_promote(self) -> None:
         with (

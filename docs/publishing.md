@@ -16,12 +16,25 @@ To set up another repository or use per-project Trusted Publishing, follow [Run 
 | Event with `PUBLISH_ON_MERGE=true` | Result |
 |---|---|
 | Open or update a pull request | Run tests and static checks without publishing credentials. |
-| Merge into `main` | Build and publish eligible changes automatically. |
+| Merge into `main` | Build and publish eligible changes automatically. Use `[testpypi-only]` in the merge commit message to stop after TestPyPI verification. |
 | Direct push to `main`, force push or branch creation | Build and inspect eligible changes without uploading to either index. |
-| Run the workflow manually on `main` | Rehearse the full eligible catalog through inspection. |
+| Run the workflow manually on `main` with **promote** empty | Rehearse the full eligible catalog through inspection. |
+| Run the workflow on `main` with **promote** set to `project==version` | Check and promote exactly that release from TestPyPI to PyPI. |
 | Push a tag, edit only shared documentation or tests, or remove a recipe | No package upload. |
 
 GitHub must report a [merged pull request associated with the push tip](https://docs.github.com/en/rest/commits/commits#list-pull-requests-associated-with-a-commit) for this repository and base branch `main`, with exactly that merge SHA. An unmatched push stays a preview. A failed API call stops the run. The generator and local `dist/` directory stay out of uploads.
+
+## Stop at TestPyPI
+
+Include `[testpypi-only]` in the **final commit message on main**. For a squash merge, check the message in the merge dialog. A marker confined to a PR comment or an earlier commit has no effect. It applies to every recipe in that merge. Re-running the same push keeps the restriction. Check that `verify-testpypi` succeeded and both production jobs were skipped.
+
+To publish one staged release later, use **Actions → Check and publish changed recipes → Run workflow** on `main` and enter the exact distribution and version in **promote**. With [GitHub CLI](https://cli.github.com/manual/gh_workflow_run), substitute your repository and release in this command.
+
+```sh
+gh workflow run publish.yml --repo OWNER/REPOSITORY --ref main -f 'promote=venv-demo==0.1.0'
+```
+
+Follow the new run through `verify-pypi`. The command starts a workflow and needs no local PyPI credential. It works only in the active catalog token model. Keep the matching version, recipe, wheel inputs and hashes on `main` until promotion. The workflow reconstructs the wheels and compares every filename and SHA-256 with TestPyPI. For a manager this step needs no SDK downloads. A missing, extra, yanked or changed wheel stops promotion. Only missing files can be uploaded to PyPI. Manual promotion never writes to TestPyPI.
 
 ## What the workflow checks
 
