@@ -113,7 +113,12 @@ class Selection:
                     )
             else:
                 target = install(
-                    proposed, path, self.manager.redirect_hosts, archive, progress
+                    proposed,
+                    path,
+                    self.manager.redirect_hosts,
+                    archive,
+                    progress,
+                    cache=self.root / "cache" / "downloads",
                 )
             check_installation(self.folder(target), target, None, progress)
             self._activate(target)

@@ -115,7 +115,7 @@ class PlatformTests(unittest.TestCase):
                     native_tag(key)
 
     def test_verified_download_includes_evidence_and_never_overwrites(self) -> None:
-        with patch("urllib.request.urlopen", side_effect=AssertionError):
+        with patch("urllib.request.OpenerDirector.open", side_effect=AssertionError):
             result = download(self.package, ["freebsd-amd64"], self.out, self.root)
             self.assertEqual(result[-1], (self.out / "tool.zip", self.sha))
             for path, sha in result:

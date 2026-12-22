@@ -21,7 +21,6 @@ def lean(platform: str) -> SDKTemplate:
 
 
 recipe = Package(
-    local_only=True,
     name="venv-lean4",
     version="0.1.0",
     manager=Manager(

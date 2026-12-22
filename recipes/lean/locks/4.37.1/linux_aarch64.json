@@ -1,0 +1,8 @@
+{
+  "format": "venv-recipes-sdk-1",
+  "platform": "linux_aarch64",
+  "receipt_sha256": "ab3789fe41cacf9c36c8830181e738be5a65481c79d0e51d95b36baefd491d73",
+  "sha256": "58a922df91f3ffb084639f0cacc2cf370716c520a41d26c2a4da7e22fc31078f",
+  "url": "https://github.com/leanprover/lean4/releases/download/v4.37.1/lean-4.37.1-linux_aarch64.tar.zst",
+  "version": "4.37.1"
+}

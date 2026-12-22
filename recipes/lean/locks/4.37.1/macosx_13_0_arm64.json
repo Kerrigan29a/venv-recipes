@@ -1,0 +1,8 @@
+{
+  "format": "venv-recipes-sdk-1",
+  "platform": "macosx_13_0_arm64",
+  "receipt_sha256": "6fc803949aa8649bccc0af9c0e3145beaa4e0062bea8cb0f0edf5ca3b9e6b75a",
+  "sha256": "0df6123af7fc756bd9f5688afebf700f1bf6412d997e581b27e341afb45c8a75",
+  "url": "https://github.com/leanprover/lean4/releases/download/v4.37.1/lean-4.37.1-darwin_aarch64.tar.zst",
+  "version": "4.37.1"
+}

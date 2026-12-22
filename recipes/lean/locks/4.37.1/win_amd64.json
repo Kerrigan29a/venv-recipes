@@ -1,0 +1,8 @@
+{
+  "format": "venv-recipes-sdk-1",
+  "platform": "win_amd64",
+  "receipt_sha256": "9ad25a69cb1ce539f8d55d011590e4858f11709e1b3bb3d6c4e97352c3a4a211",
+  "sha256": "a1e619c20898254ca487566410ff56fcaf896c8ce7e93a6dcd73119dcd66bdc1",
+  "url": "https://github.com/leanprover/lean4/releases/download/v4.37.1/lean-4.37.1-windows.tar.zst",
+  "version": "4.37.1"
+}

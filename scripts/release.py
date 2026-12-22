@@ -210,7 +210,9 @@ def pending(package: Package, files: dict[str, str], production: bool) -> set[st
     return missing_files(package.name, files, existing)
 
 
-def plan(before: str, ref: str) -> list[dict[str, str]]:
+def plan(before: str, ref: str, promote: str = "") -> list[dict[str, str]]:
+    if promote and (before != ZERO or ref != MAIN):
+        raise ValueError("Manual promotion requires the catalog on main")
     projects = []
     seen = set()
     for path in changed_recipes(before, ref):
@@ -229,22 +231,47 @@ def plan(before: str, ref: str) -> list[dict[str, str]]:
             )
         elif ref != MAIN:
             raise ValueError(f"No publishable targets for {package.name}")
+    if promote:
+        selected = [
+            item
+            for item in projects
+            if promote == f"{item['project']}=={item['version']}"
+        ]
+        if len(selected) != 1:
+            raise ValueError("Expected one eligible project==version from the catalog")
+        return selected
     return projects
 
 
-def prepare(package: Package, ref: str, enabled: set[str], output: Path) -> str:
+def prepare(
+    package: Package,
+    ref: str,
+    enabled: set[str],
+    output: Path,
+    promote: str = "",
+) -> str:
+    if promote and (
+        ref != MAIN or promote != f"{package.name}=={package.wheel_version}"
+    ):
+        raise ValueError("Promotion does not match the selected release")
     tags = platforms(package)
     with tempfile.TemporaryDirectory() as temp:
-        if package.manager:
+        if package.manager and not promote:
             manager = package.manager
             for target in resolve_sdks(manager, list(manager.targets)):
                 verified = measure(target, manager.redirect_hosts, None)
                 print(
                     f"Verified {target.version} on {target.tag} with receipt {verified.receipt_sha256}"
                 )
-        else:
+        elif not package.manager:
             download(package, tags, Path(temp))
         files = build_verified(package, tags, Path(temp), output)
+    if promote:
+        # A manager can be reproduced without downloading a newer upstream SDK.
+        # The catalog jobs recheck these exact bytes before using the PyPI token.
+        if published(TEST, package) != files:
+            raise ValueError("The complete set of wheel hashes must match TestPyPI")
+        return "preview"
     if ref == MAIN and package.name not in enabled:
         print(f"::notice::{package.name} verified. Staging the complete wheel set.")
         return "preview"
@@ -260,8 +287,13 @@ def prepare(package: Package, ref: str, enabled: set[str], output: Path) -> str:
 def main() -> None:
     env = os.environ
     ref = env["GITHUB_REF"]
+    promote = env.get("PROMOTE", "")
+    if promote and env.get("GITHUB_EVENT_NAME") != "workflow_dispatch":
+        raise ValueError("Promotion requires an explicit manual workflow run")
     if "PUSH_BEFORE" in env:
-        projects = plan(env["PUSH_BEFORE"], ref)
+        if promote and env.get("PUBLISH_ON_MERGE") != "true":
+            raise ValueError("Promotion requires the active catalog token workflow")
+        projects = plan(env["PUSH_BEFORE"], ref, promote)
         result = f"projects={json.dumps(projects)}"
     else:
         recipe = env["RECIPE"]
@@ -275,6 +307,7 @@ def main() -> None:
             ref,
             {name.strip() for name in env.get("TESTPYPI_PROJECTS", "").split(",")},
             Path(env["RUNNER_TEMP"]) / "release",
+            promote,
         )
         result = f"kind={kind}"
     with Path(env["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as out:

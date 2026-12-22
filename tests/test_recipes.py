@@ -13,6 +13,7 @@ from dataclasses import replace
 from email.message import Message
 from pathlib import Path
 from unittest.mock import patch
+from urllib.request import Request
 from urllib.response import addinfourl
 
 from venv_recipes import Asset, LicenseSection, Package, Pin
@@ -69,7 +70,7 @@ class Tests(unittest.TestCase):
         return wheel
 
     def test_roundtrip(self) -> None:
-        with patch("urllib.request.urlopen", side_effect=AssertionError):
+        with patch("urllib.request.OpenerDirector.open", side_effect=AssertionError):
             wheel = self.generate()
             self.assertEqual(wheel.read_bytes(), self.generate(out="two").read_bytes())
             self.assertEqual(
@@ -191,14 +192,15 @@ class Tests(unittest.TestCase):
         self.assertFalse(list(self.root.rglob("*.whl")))
 
     def test_https_transport_matches_local_build(self) -> None:
-        def fake_download(url: str, timeout: int) -> addinfourl:
+        def fake_download(request: Request, timeout: int) -> addinfourl:
+            url = request.full_url
             self.assertEqual(timeout, 60)
             assert self.package.checksums is not None
             self.assertIn(url, (self.asset.url, self.package.checksums.url))
             response = io.BytesIO((self.root / url.split("/")[-1]).read_bytes())
-            return addinfourl(response, Message(), url)
+            return addinfourl(response, Message(), url, 200)
 
-        with patch("urllib.request.urlopen", side_effect=fake_download):
+        with patch("urllib.request.OpenerDirector.open", side_effect=fake_download):
             [(wheel, _)] = build(self.package, [PLATFORM], None, self.root / "network")
         self.assertEqual(wheel.read_bytes(), self.generate().read_bytes())
 

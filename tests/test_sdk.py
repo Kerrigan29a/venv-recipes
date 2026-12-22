@@ -74,7 +74,7 @@ class SDKTests(unittest.TestCase):
 
     def test_roundtrip_offline_and_inventory(self) -> None:
         self.prepare(extra=[("root/lib/copy", "tool"), ("root/ref", "lib/copy")])
-        with patch("urllib.request.urlopen", side_effect=AssertionError):
+        with patch("urllib.request.OpenerDirector.open", side_effect=AssertionError):
             wheel, sha = self.build()
             self.assertEqual(
                 verify(wheel, self.path, sdk=COMMANDS, sha256=self.sdk.sha256), sha
@@ -153,17 +153,20 @@ class SDKTests(unittest.TestCase):
 
         def response(url: str) -> addinfourl:
             stream = io.BytesIO(self.path.read_bytes())
-            return addinfourl(stream, Message(), url)
+            return addinfourl(stream, Message(), url, 200)
 
         with patch(
-            "urllib.request.urlopen", return_value=response("http://example.org/")
+            "urllib.request.OpenerDirector.open",
+            return_value=response("http://example.org/"),
         ):
             with self.assertRaisesRegex(ValueError, "HTTPS"):
                 list(build(self.pkg, [TAG], None, online))
-        with patch("urllib.request.urlopen", return_value=response(self.sdk.url)):
+        with patch(
+            "urllib.request.OpenerDirector.open", return_value=response(self.sdk.url)
+        ):
             [(remote, _)] = build(self.pkg, [TAG], None, online)
         self.assertEqual(local.read_bytes(), remote.read_bytes())
-        with patch("urllib.request.urlopen", side_effect=AssertionError):
+        with patch("urllib.request.OpenerDirector.open", side_effect=AssertionError):
             with self.assertRaises(FileExistsError):
                 list(build(self.pkg, [TAG], None, online))
 
@@ -343,7 +346,7 @@ class SDKTests(unittest.TestCase):
             patch(
                 "venv_recipes.archives.import_module", side_effect=ImportError
             ) as load,
-            patch("urllib.request.urlopen", side_effect=AssertionError),
+            patch("urllib.request.OpenerDirector.open", side_effect=AssertionError),
         ):
             self.build()
             load.assert_not_called()

@@ -84,7 +84,7 @@ def save_sdk(
     source = directory / name if directory is not None else None
     with tempfile.TemporaryDirectory(dir=output) as temp:
         path = Path(temp) / name
-        with path.open("xb") as file:
+        with path.open("x+b") as file:
             receive(target, manager.redirect_hosts, source, file)
         os.link(path, dest)
     return dest, target.sha256
@@ -190,6 +190,7 @@ def render_manager(package: Package) -> tuple[str, bytes]:
         "archives.py",
         "_sdk_tree.py",
         "_download.py",
+        "_transfer.py",
         "_progress.py",
         "_releases.py",
         "_manager.py",

@@ -7,7 +7,6 @@ import re
 import stat
 import tarfile
 import tempfile
-import urllib.request
 import zipfile
 from collections.abc import Sequence
 from pathlib import Path
@@ -18,6 +17,8 @@ from ._sdk_tree import MAX_SDK, Reader, tar_member
 from ._sdk_tree import MIB as MIB
 from ._sdk_tree import bounded as bounded
 from ._sdk_tree import copy_hash as copy_hash
+from ._transfer import Redirects
+from ._transfer import download as download_archive
 from .archives import tar_reader
 
 MAX_ARCHIVE = 100 * MIB
@@ -49,10 +50,8 @@ def copy_pinned(pin: Pin, directory: Path | None, dest: IO[bytes], limit: int) -
             sha, _ = copy_hash(stream, dest, limit)
     else:
         timeout = 120 if limit > MAX_ARCHIVE else 60
-        with urllib.request.urlopen(pin.url, timeout=timeout) as response:
-            if not response.url.startswith("https://"):
-                raise ValueError("Expected an HTTPS response")
-            sha, _ = copy_hash(response, dest, limit)
+        download_archive(pin.url, pin.sha256, dest, limit, Redirects(), timeout)
+        return
     if sha.hex() != pin.sha256:
         raise ValueError(f"SHA-256 mismatch: {name}")
 
@@ -119,7 +118,7 @@ def download(
             pin = archive_pin(asset, sums)
             limit = MAX_SDK if isinstance(asset, SDK) else MAX_ARCHIVE
             path = Path(temp) / filename(pin.url)
-            with path.open("xb") as file:
+            with path.open("x+b") as file:
                 copy_pinned(pin, directory, file, limit)
             files.append((output / path.name, pin.sha256))
         for dest, _ in files:

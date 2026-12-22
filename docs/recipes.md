@@ -1,10 +1,12 @@
 # Writing a recipe
 
+Use `venv-<tool>` for new public packages in this catalog. Keep the upstream command names, and use the distribution name as the manager command. The prefix is a naming convention. Check ownership and [PyPI naming restrictions](https://docs.pypi.org/project-management/choosing-a-name/) for each distribution.
+
 Each project gets its own directory under [recipes](../recipes/). Put the definition in `recipe.py`, the package documentation in `README.md` and any project-specific tests in `test_*.py`. An optional `plugin.py` supplies Python hooks for the installed tools. The engine has no project registry.
 
 Use a short directory name beginning with a lower-case letter, followed by lower-case letters, digits, underscores or hyphens. The directory identifies the recipe in Git. The `Package.name` field identifies its distribution on the index.
 
-Choose a [distribution name](https://docs.pypi.org/project-management/choosing-a-name/) that describes what the user installs. For example, `demo-binary` can ship a single executable and `demo-toolchain` a complete SDK. The name also determines the cleanup command and private storage directory for wrapped tools. Renaming a distribution changes its [runtime digest](security.md#approve-the-launcher).
+The distribution name also determines the cleanup command and private storage directory for wrapped tools. Renaming a distribution changes its [runtime digest](security.md#approve-the-launcher).
 
 For bundled wheels, set `release_url` to an HTTPS page for the whole upstream version, including every platform. PyPI [uses metadata from the first uploaded file](https://docs.pypi.org/api/json/). Every wheel should show the same **Upstream release** link. Exact archive URLs remain in the evidence. Older recipes without this field retain their original per-file metadata for reproducibility.
 
@@ -16,7 +18,7 @@ This illustrative definition needs a real release URL and an independently verif
 from venv_recipes import Asset, Package, Runtime
 
 recipe = Package(
-    name="demo-binary",
+    name="venv-demo",
     version="1.2.3",
     license="MIT",
     runtime=Runtime(
@@ -57,7 +59,7 @@ Choose this model for an SDK that should stay on its producer's release service.
 from venv_recipes import GitHubReleases, Manager, Package, Runtime, SDKTemplate
 
 recipe = Package(
-    name="demo-manager",
+    name="venv-demo",
     version="0.1.0",
     license="MIT",
     runtime=Runtime(),
@@ -80,7 +82,7 @@ Use one template per OS and CPU. The current provider uses [GitHub Releases](htt
 
 Use `commands_since` for a tool introduced in a specific numeric release series, including its prereleases. List only the commands available on each host. If a tag reused a different release's archive name and root, declare a reviewed exception such as `asset_versions={"2.1.1": "2.1.0"}` on the manager. The tag and digest still belong to the requested release.
 
-The manager command uses the distribution name. `demo-manager list` shows stable releases and `list --all` includes previews. A tool invocation selects the latest stable release only on first use. `use VERSION` installs or switches explicitly. `use stable` refreshes the selection. `list --installed` and `current` work offline. Provide an adjacent README documenting the host requirements, download size, storage, cleanup and [security options](security.md#verify-a-manager). Installation by package name alone trusts whoever supplied the manager.
+The manager command uses the distribution name. `venv-demo list` shows stable releases and `list --all` includes previews. A tool invocation selects the latest stable release only on first use. `use VERSION` installs or switches explicitly. `use stable` refreshes the selection. `list --installed` and `current` work offline. Provide an adjacent README documenting the host requirements, download size, storage, cleanup and [security options](security.md#verify-a-manager). Installation by package name alone trusts whoever supplied the manager.
 
 ### Build the manager
 
@@ -92,7 +94,7 @@ venv-recipes manager-hash recipes/demo
 venv-recipes build recipes/demo --manager --out-dir dist/new
 ```
 
-Commit an adjacent `requirements.txt`. Its first line must be `demo-manager==0.1.0 --hash=sha256:<wheel-digest>`. Use the printed wheel SHA-256 after reproducing the wheel independently. Pin decoder versions and include approved hashes of their supported wheels on subsequent lines. Keep this file outside the wheel to avoid a circular hash. Update it when any wheel input changes. The catalog checks the approved wheel digest again before uploading.
+Commit an adjacent `requirements.txt`. Its first line must be `venv-demo==0.1.0 --hash=sha256:<wheel-digest>`. Use the printed wheel SHA-256 after reproducing the wheel independently. Pin decoder versions and include approved hashes of their supported wheels on subsequent lines. Keep this file outside the wheel to avoid a circular hash. Update it when any wheel input changes. PR tests rebuild each public manager and check the first line. The publication workflow checks the digest again before uploading.
 
 The public release contains one `py3-none-any` wheel. CI resolves the current stable release once, checks the archive SHA-256 for each declared platform and measures the extracted contents without executing them. That exercise tests the policy against current release data. Future downloads are verified separately. See [SDK locks](security.md#verify-the-sdk).
 
