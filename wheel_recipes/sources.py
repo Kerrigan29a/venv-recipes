@@ -11,36 +11,20 @@ import urllib.request
 import zipfile
 from collections.abc import Sequence
 from pathlib import Path
-from typing import IO, Protocol
+from typing import IO
 
 from . import SDK, Asset, LicenseSection, Package, Pin, filename
+from ._sdk_tree import MAX_SDK, Reader, tar_member
+from ._sdk_tree import MIB as MIB
+from ._sdk_tree import bounded as bounded
+from ._sdk_tree import copy_hash as copy_hash
 from .archives import tar_reader
 
-
-class Reader(Protocol):
-    def read(self, size: int, /) -> bytes: ...
-
-
-MIB = 1024 * 1024
 MAX_ARCHIVE = 100 * MIB
-MAX_SDK = 1024 * MIB
 MAX_WHEEL = 100 * MIB
 MAX_EVIDENCE = MIB
 MAX_LICENSE_DOCUMENT = 4 * MIB
 MAX_UNPACKED = 256 * MIB
-
-
-def copy_hash(source: Reader, dest: IO[bytes] | None, limit: int) -> tuple[bytes, int]:
-    sha = hashlib.sha256()
-    size = 0
-    for data in iter(lambda: source.read(MIB), b""):
-        size += len(data)
-        if size > limit:
-            raise ValueError("File size limit exceeded")
-        sha.update(data)
-        if dest is not None:
-            dest.write(data)
-    return sha.digest(), size
 
 
 def digest(data: bytes) -> str:
@@ -50,13 +34,6 @@ def digest(data: bytes) -> str:
 def check(data: bytes, expected: str, label: str) -> None:
     if digest(data) != expected:
         raise ValueError(f"SHA-256 mismatch: {label}")
-
-
-def bounded(stream: Reader, limit: int) -> bytes:
-    data = stream.read(limit + 1)
-    if len(data) > limit:
-        raise ValueError(f"Input exceeds {limit} bytes")
-    return data
 
 
 def local(path: Path, limit: int) -> bytes:
@@ -148,15 +125,6 @@ def download(
         for dest, _ in files:
             os.link(Path(temp) / dest.name, dest)
     return files
-
-
-def tar_member(tar: tarfile.TarFile, entry: tarfile.TarInfo) -> IO[bytes]:
-    if not entry.isfile():
-        raise ValueError(f"Not a regular file: {entry.name}")
-    stream = tar.extractfile(entry)
-    if stream is None:
-        raise ValueError(f"Unreadable tar member: {entry.name}")
-    return stream
 
 
 def license_excerpt(document: bytes, section: LicenseSection) -> bytes:

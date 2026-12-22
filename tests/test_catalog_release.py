@@ -130,6 +130,7 @@ class CatalogReleaseTests(unittest.TestCase):
             (PROJECT, "1.0\n", TARGETS),
             (PROJECT, VERSION, "linux_x86_64"),
             (PROJECT, VERSION, "win_amd64,win_amd64"),
+            (PROJECT, VERSION, "any,win_amd64"),
             (PROJECT, VERSION, ""),
         ):
             with self.assertRaisesRegex(ValueError, "Invalid"):

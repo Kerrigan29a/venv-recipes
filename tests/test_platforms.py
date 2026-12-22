@@ -72,13 +72,16 @@ class PlatformTests(unittest.TestCase):
             "freebsd_14_2_release_amd64",
             "musllinux_1_2_ppc64",
             "manylinux_2_17_mips",
-            "any",
+            "any,win32",
             "freebsd-amd64",
             "win32/../win32",
         ):
             with self.subTest(tag=tag), self.assertRaises(ValueError):
                 filenames("demo", "1.0", tag)
         self.assertFalse(wheel_platform("any"))
+        self.assertEqual(filenames("demo", "1.0", "any"), {"demo-1.0-py3-none-any.whl"})
+        with self.assertRaisesRegex(ValueError, "platform"):
+            replace(self.package, targets={"any": self.asset})
 
     def test_native_build_uses_local_interpreter_tag(self) -> None:
         with (

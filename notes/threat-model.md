@@ -2,6 +2,8 @@
 
 21 December 2026 · [Verification guide](../docs/security.md) · [Test evidence](#evidence-from-this-review) · [Priorities](#what-to-change-first)
 
+**Update, 22 December 2026.** This review describes bundled wheels. See the [downloader review](downloader-security.md) for the pilot and [publishing guide](../docs/publishing.md) for the current merge workflow.
+
 ## Decision
 
 **Keep the per-tool wheels and make upstream verification optional for users.** Maintainers check pinned inputs during the build and document the evidence. Users can install normally or independently check the wrapper, SDK and metadata before any packaged program runs. A downloader or version manager would need to offer equivalent checks for later downloads and updates.

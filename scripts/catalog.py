@@ -26,7 +26,7 @@ def filenames(project: str, version: str, targets: str) -> set[str]:
         or project == "wheel-recipes"
         or not re.fullmatch(r"[0-9]+(\.[0-9]+){1,3}(\.post[0-9]+)?", version)
         or len(tags) != len(set(tags))
-        or any(not index_platform(tag) for tag in tags)
+        or (tags != ["any"] and any(not index_platform(tag) for tag in tags))
     ):
         raise ValueError("Invalid catalog release plan")
     return {f"{project.replace('-', '_')}-{version}-py3-none-{tag}.whl" for tag in tags}
@@ -43,7 +43,8 @@ def inspect_wheels(
     files = {}
     for name in sorted(names):
         path = directory / name
-        if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_UPLOAD:
+        limit = 4 * 1024 * 1024 if targets == "any" else MAX_UPLOAD
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > limit:
             raise ValueError(f"Invalid wheel or size for {name}")
         with zipfile.ZipFile(path) as wheel:
             members = [
@@ -62,15 +63,38 @@ def inspect_wheels(
                 version
             ]:
                 raise ValueError(f"Metadata does not match the release plan for {name}")
+            if targets == "any":
+                header = wheel.getinfo(metadata.removesuffix("METADATA") + "WHEEL")
+                if header.file_size > 4096:
+                    raise ValueError("Invalid downloader headers")
+                tags = BytesParser().parsebytes(wheel.read(header), headersonly=True)
+                if tags.get_all("Tag") != ["py3-none-any"] or tags.get_all(
+                    "Root-Is-Purelib"
+                ) != ["true"]:
+                    raise ValueError("Expected a pure Python downloader")
         with path.open("rb") as source:
             files[name] = hashlib.file_digest(source, "sha256").hexdigest()
     return files
+
+
+def check_downloader_pin(project: str, version: str, sha256: str) -> None:
+    """Require the exact wheel approved in Git before either index sees it."""
+    expected = f"{project}=={version} --hash=sha256:{sha256}"
+    for path in Path("recipes").glob("*/requirements.txt"):
+        if path.is_symlink() or path.parent.is_symlink() or not path.is_file():
+            continue
+        with path.open(encoding="utf-8") as lock:
+            if lock.readline(512).rstrip("\n") == expected:
+                return
+    raise ValueError(f"Missing or mismatched downloader wheel pin for {project}")
 
 
 def inspect(root: Path, project: str, version: str, targets: str) -> dict[str, str]:
     """Use the original artifact whenever the entire release is missing."""
     directory = root / "candidate"
     files = inspect_wheels(directory, project, version, targets)
+    if targets == "any":
+        check_downloader_pin(project, version, next(iter(files.values())))
     outputs = {"expected": json.dumps(files, separators=(",", ":"))}
     for index, host in INDEXES.items():
         existing = index_files(host, project, version)

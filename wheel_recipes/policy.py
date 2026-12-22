@@ -91,7 +91,9 @@ class Runtime:
         )
         return {**self.settings(), "plugin_sha256": plugin_sha256}
 
-    def digest(self, name: str) -> str:
+    def digest(self, name: str, release_url: str | None = None) -> str:
         policy = {"package": name, "runtime": self.manifest()}
+        if release_url is not None:
+            policy["release_url"] = release_url
         raw = json.dumps(policy, sort_keys=True, separators=(",", ":")).encode()
         return hashlib.sha256(raw).hexdigest()

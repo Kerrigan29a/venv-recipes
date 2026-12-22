@@ -1,15 +1,52 @@
-# Verifying a native wheel before installation
+# Verify a wheel before installation
 
-**Upstream verification is optional.** You can install and run a generated wheel without Wheel Recipes. A normal installation with `pip` or `uv` skips the comparison with the official archive.
+**There are two separate downloads for an SDK downloader.** A normal install by name trusts the Python package selected by `pip` or `uv`. The installed downloader then checks the upstream archive automatically, before extraction. A replacement downloader could skip those checks. Verify the Python wheel before giving it control.
+
+For a bundled wheel the comparison with the official archive remains optional. A normal installation by name skips it.
 
 Choose the check that answers your question.
 
 | Question | How to check |
 |---|---|
+| Does the downloader implement a specific reviewed policy? | [Reproduce the downloader](#verify-a-downloader) without executing it or importing the recipe. |
 | Does the complete wheel match a reconstruction from the official archive? | Follow the steps below with a trusted copy of `wheel-recipes verify` and independently authenticated inputs. You can do this without obtaining or executing the recipe. |
 | Am I installing the exact wheel I already trust? | [Install by hash](#install-the-approved-file) using a trusted wheel digest. Both [pip](https://pip.pypa.io/en/stable/topics/secure-installs/) and [uv](https://docs.astral.sh/uv/reference/cli/) support `--require-hashes`. |
 
 You can combine both checks. The verifier's `--requirements` option records the wheel hash for the installer. Neither a `RECORD` file nor a digest inside `upstream.json` establishes who approved the package.
+
+## Verify a downloader
+
+### Install from an approved lock
+
+Use a new private environment. Obtain `recipes/<project>/requirements.txt` from a reviewed Git commit, independently of the wheel. Inspect the file before use. It should contain an exact package version and wheel digest, plus any required decoder versions, environment markers and hashes. The lock is short enough to store in your project. Python 3.14+ builds with `compression.zstd` avoid an external Zstandard decoder.
+
+```bash
+uv --no-config --no-cache pip install --python .venv/bin/python \
+  --only-binary=:all: --require-hashes -r "$APPROVED_REQUIREMENTS"
+```
+
+Pinning the version alone leaves the installer free to select any eligible file for that version. Hash checking restricts it to the approved bytes. Both the lock and the installer matter. A compromised Git revision could authorize a harmful wheel. An existing environment can already contain modified files.
+
+### Reproduce the Python wheel offline
+
+For a separate audit use the exact reviewed generator revision corresponding to the release. Obtain the manifest digest from a trusted source independent of the candidate. Confirm all upstream URLs and SHA-256 values against the producer's release evidence. Review the launcher, any plugin, allowed redirect hosts, platform choices and expected installation hashes. Maintainers can run `wheel-recipes downloader-hash recipes/demo` on a trusted checkout. That command executes the recipe.
+
+```bash
+"$VERIFIER_PYTHON" -I -B -m wheel_recipes verify-downloader "$WHEEL" \
+  --manifest-sha256 "$APPROVED_MANIFEST_SHA256" --readme "$TRUSTED_README" \
+  --requirements verified.txt
+```
+
+The verifier treats the wheel as data. It checks the manifest digest, verifies plugin bytes, regenerates the launcher, dependencies and entry points from trusted code and compares the entire wheel byte for byte. It rejects extra files even if the internal inventory agrees with them. No SDK, network, recipe execution or imports from the candidate are needed. Compare the returned wheel digest with the lock. The generated `verified.txt` covers the local wheel only. For a required decoder include separately reviewed dependencies in the install as well.
+
+### Verify the second download
+
+- `<distribution>-fetch --info` prints the expected SHA-256 and exact upstream URL for the selected host. Compare with the official release. Use this command only after trusting the downloader.
+- `<distribution>-fetch` prepares the SDK without running it. For offline use, provide `--archive PATH`. Both paths authenticate the complete private copy before decompression and check the extracted inventory before exposing the SDK. There is no update to a floating version or fallback to a different archive.
+- `<distribution>-fetch --check` rehashes installed files against the pinned receipt. Each launch checks that receipt and the selected command. Set `WHEEL_RECIPES_VERIFY_SDK=1` to recheck all files on every launch, including libraries. This reads the full SDK each time.
+- `WHEEL_RECIPES_OFFLINE=1` disables the downloader's network access. The upstream program, its plugins and project code retain their own network access.
+
+An attacker who can write to the interpreter, its imports or the launcher can disable checks. Keep the environment private and avoid concurrent writers. The [downloader threat assessment](../notes/downloader-security.md) covers the trust assumptions and remaining risks.
 
 ## Decide what to accept
 
@@ -28,7 +65,7 @@ You can combine both checks. The verifier's `--requirements` option records the 
 
 ## Approve the launcher
 
-The upstream producer authenticates its own archive. A redistributor can add environment settings, cleanup behavior and Python code. A second digest binds the distribution name, all declared runtime settings and the SHA-256 of any packaged plugin. The expected executable path or SDK commands are separate inputs. The verifier regenerates the shared launcher from its own trusted source.
+The upstream producer supplies evidence for its own archive. A redistributor can add environment settings, cleanup behavior and Python code. A second digest binds the distribution name, any declared release URL, runtime settings and the SHA-256 of any packaged plugin. The expected executable path or SDK commands are separate inputs. The verifier regenerates the shared launcher from its own trusted source.
 
 Use the digest from an independently reviewed release record or trusted checkout. A value copied from the candidate wheel or its package page cannot authenticate that same wheel. A maintainer can run `wheel-recipes runtime-hash recipes/demo` on a trusted checkout. **This command executes the recipe.** The offline `verify` command only reads data and compares the plugin bytes. It never imports the recipe, launcher or plugin. Providing a runtime digest also rejects a wheel that silently drops its launcher.
 
@@ -78,7 +115,7 @@ uv --no-config --offline --no-cache --no-python-downloads pip install \
   --only-binary :all: --require-hashes -r verified.txt
 ```
 
-These [uv options](https://docs.astral.sh/uv/reference/cli/) restrict installation to local, approved wheels. This procedure assumes trusted environment variables, tools and local storage. The packaged launchers require Python 3.9 or newer and have no third-party dependencies. Use a separately reviewed dependency lock for the verifier itself.
+These [uv options](https://docs.astral.sh/uv/reference/cli/) restrict installation to local, approved wheels. This procedure assumes trusted environment variables, tools and local storage. Bundled launchers use the Python 3.9+ standard library. Only use `--no-deps` when all dependencies are accounted for. Use a separately reviewed dependency lock for the verifier itself.
 
 Before running a tool, check which executable you will invoke. Prefer an explicit path such as `"$base/.venv/bin/demo"`. Keep unrelated packages and untrusted writers out of the environment. Delete the temporary directory when finished.
 

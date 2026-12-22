@@ -20,7 +20,10 @@ class PluginTests(unittest.TestCase):
 
     def test_entry_points(self) -> None:
         recipe = load(Path(__file__).parent)
-        self.assertTrue(recipe.local_only)
+        self.assertFalse(recipe.local_only)
+        self.assertIsNotNone(recipe.downloader)
+        self.assertEqual(recipe.name, "lean4-downloader")
+        self.assertEqual(recipe.wheel_version, recipe.version)
         self.assertEqual(len(recipe.targets), 5)
         for tag, target in recipe.targets.items():
             assert isinstance(target, SDK)

@@ -6,8 +6,10 @@ from pathlib import Path
 
 from . import filename
 from .build import build, native_package
+from .downloader import manifest, sdk_hash, verify_downloader
 from .loader import load
 from .platforms import index_platform
+from .sources import digest as sha256_digest
 from .sources import download
 from .verify import verify
 
@@ -35,6 +37,9 @@ def main() -> None:
     targets = pack.add_mutually_exclusive_group(required=True)
     targets.add_argument("--platform", help="Exact wheel platform tag")
     targets.add_argument(
+        "--downloader", action="store_true", help="Build just the Python SDK downloader"
+    )
+    targets.add_argument(
         "--native", metavar="SELECTOR", help="Build an archive for this host only"
     )
     targets.add_argument(
@@ -50,6 +55,29 @@ def main() -> None:
         help="Execute a trusted recipe and print its launcher policy SHA-256",
     )
     policy.add_argument("recipe", type=Path)
+    receipt = commands.add_parser(
+        "sdk-hash", help="Derive an SDK receipt digest from a verified local archive"
+    )
+    receipt.add_argument("recipe", type=Path)
+    receipt.add_argument("--platform", required=True)
+    receipt.add_argument("--from-dir", type=Path, required=True)
+    pins = commands.add_parser(
+        "downloader-hash", help="Print the trusted downloader manifest SHA-256"
+    )
+    pins.add_argument("recipe", type=Path)
+    bootstrap = commands.add_parser(
+        "verify-downloader", help="Reproduce a downloader offline without running it"
+    )
+    bootstrap.add_argument("wheel", type=Path)
+    bootstrap.add_argument(
+        "--manifest-sha256",
+        required=True,
+        help="Independent downloader manifest SHA-256",
+    )
+    bootstrap.add_argument("--readme", required=True, type=Path)
+    bootstrap.add_argument(
+        "--requirements", type=Path, help="Write a hashed local wheel requirement"
+    )
 
     audit = commands.add_parser(
         "verify", help="Reconstruct a wheel without running its recipe"
@@ -97,10 +125,20 @@ def main() -> None:
             if pin is None:
                 raise ValueError("This recipe has no runtime")
             print(pin)
+        elif args.action == "sdk-hash":
+            print(sdk_hash(load(args.recipe), args.platform, args.from_dir))
+        elif args.action == "downloader-hash":
+            print(sha256_digest(manifest(load(args.recipe))))
         elif args.action == "targets":
             package = load(args.recipe)
+            if package.downloader:
+                print(f"{'any':30} {'downloader':18} {package.name}")
             for tag, asset in package.targets.items():
-                public = not package.local_only and index_platform(tag)
+                public = (
+                    not package.local_only
+                    and not package.downloader
+                    and index_platform(tag)
+                )
                 label = "index candidate" if public else "local wheel"
                 print(f"{tag:30} {label:18} {filename(asset.url)}")
             for selector, asset in package.archives.items():
@@ -115,33 +153,48 @@ def main() -> None:
             package = load(args.recipe)
             if args.native:
                 package = native_package(package, args.native)
-            platforms = (
-                list(package.targets) if args.all or args.native else [args.platform]
-            )
+            if args.downloader:
+                platforms = ["any"]
+            elif args.all or args.native:
+                platforms = list(package.targets)
+            else:
+                platforms = [args.platform]
             for path, digest in build(package, platforms, args.from_dir, args.out_dir):
                 print(f"{digest}  {path}")
         else:
-            digest = verify(
-                args.wheel,
-                args.archive,
-                args.binary,
-                sdk=tuple(args.sdk.split(",")) if args.sdk is not None else None,
-                runtime_sha256=args.runtime_sha256,
-                readme=args.readme.read_text(encoding="utf-8") if args.readme else None,
-                sha256=args.sha256,
-                checksums=args.checksums,
-                identity=args.identity,
-                release=args.release,
-                trusted_root=args.trusted_root,
-            )
+            if args.action == "verify-downloader":
+                digest = verify_downloader(
+                    args.wheel,
+                    args.manifest_sha256,
+                    args.readme.read_text(encoding="utf-8"),
+                )
+                print(
+                    "OK: reproduced the downloader from the approved manifest and README."
+                )
+            else:
+                digest = verify(
+                    args.wheel,
+                    args.archive,
+                    args.binary,
+                    sdk=tuple(args.sdk.split(",")) if args.sdk is not None else None,
+                    runtime_sha256=args.runtime_sha256,
+                    readme=args.readme.read_text(encoding="utf-8")
+                    if args.readme
+                    else None,
+                    sha256=args.sha256,
+                    checksums=args.checksums,
+                    identity=args.identity,
+                    release=args.release,
+                    trusted_root=args.trusted_root,
+                )
+                print(
+                    f"OK: {args.binary or args.sdk} matches the archive and the entire wheel was reproduced."
+                )
             if args.requirements:
                 with args.requirements.open("x", encoding="utf-8") as file:
                     file.write(
                         f"{args.wheel.absolute().as_uri()} --hash=sha256:{digest}\n"
                     )
-            print(
-                f"OK: {args.binary or args.sdk} matches the archive and the entire wheel was reproduced."
-            )
             print(f"{digest}  {args.wheel}")
     except (
         ValueError,

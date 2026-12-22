@@ -3,7 +3,7 @@
 The runtime records new Lake outputs for optional project cleanup.
 """
 
-from wheel_recipes import SDK, Package, Runtime, read_plugin
+from wheel_recipes import SDK, Downloader, Package, Runtime, read_plugin
 
 version = "4.37.1"
 base = f"https://github.com/leanprover/lean4/releases/download/v{version}"
@@ -18,9 +18,19 @@ def lean(platform: str, sha256: str) -> SDK:
 
 
 recipe = Package(
-    name="lean4-toolchain",
+    name="lean4-downloader",
     version=version,
-    revision=4,
+    release_url=f"https://github.com/leanprover/lean4/releases/tag/v{version}",
+    downloader=Downloader(
+        redirect_hosts=("release-assets.githubusercontent.com",),
+        receipts={
+            "macosx_13_0_x86_64": "304580eb49231f770a8e06a2628f25d83c90c0e764385d40208c1a8dfd341b8a",
+            "macosx_13_0_arm64": "6fc803949aa8649bccc0af9c0e3145beaa4e0062bea8cb0f0edf5ca3b9e6b75a",
+            "linux_x86_64": "f9efc0e73c7e97935563ee9a078e89e9f876faa17555a0bc832d22ef8ff610dd",
+            "linux_aarch64": "ab3789fe41cacf9c36c8830181e738be5a65481c79d0e51d95b36baefd491d73",
+            "win_amd64": "9ad25a69cb1ce539f8d55d011590e4858f11709e1b3bb3d6c4e97352c3a4a211",
+        },
+    ),
     runtime=Runtime(
         directories={
             "LAKE_CACHE_DIR": "cache/lake",
@@ -30,7 +40,6 @@ recipe = Package(
         files={"LAKE_CONFIG": "config/lake.toml"},
         plugin=read_plugin(__file__),
     ),
-    local_only=True,  # The full SDK exceeds the index file size limit.
     license="Apache-2.0",
     targets={
         "macosx_13_0_x86_64": lean(

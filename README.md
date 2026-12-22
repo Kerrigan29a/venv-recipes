@@ -1,6 +1,6 @@
 # Wheel Recipes
 
-Wheel Recipes automates the packaging of precompiled command-line tools and SDKs for PyPI. Each recipe pins an upstream release, its official downloads and their checksums. From that recipe, Wheel Recipes builds one Python package with a wheel for each supported platform.
+Wheel Recipes turns precompiled command-line tools and SDKs into Python packages for PyPI. Each recipe pins an upstream release, its official downloads and their checksums. A package can ship native wheels or one small Python downloader that fetches the right SDK on first use.
 
 **[Browse the recipe catalog](recipes/README.md)** for package names, supported platforms and tool-specific instructions. Where PyPI cannot host a wheel, you can [fetch a verified upstream archive or build locally](docs/recipes.md#upstream-archives).
 
@@ -8,7 +8,7 @@ Wheel Recipes automates the packaging of precompiled command-line tools and SDKs
 
 Use `uv` or `pip` to install a published tool directly into a project's virtual environment. For example, two projects can use different versions of the same compiler. Activating each environment puts the corresponding compiler on your `PATH`.
 
-These packages are unofficial redistributions. You can [verify a wheel against the official release](docs/security.md) before installing it. A normal `pip` or `uv` install skips that comparison.
+These packages are unofficial. You can [verify the wheel before installing it](docs/security.md). A normal `pip` or `uv` install skips that comparison. Downloaders also check the SDK archive against its pinned SHA-256 before extraction.
 
 ## Storage and cleanup
 

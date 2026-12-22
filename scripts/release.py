@@ -11,10 +11,11 @@ from pathlib import Path
 
 from wheel_recipes import SDK, Package, filename
 from wheel_recipes.build import build
+from wheel_recipes.downloader import manifest, sdk_hash, verify_downloader
 from wheel_recipes.loader import load
 from wheel_recipes.platforms import index_platform
 from wheel_recipes.sdk import wheel_parts
-from wheel_recipes.sources import MIB, bounded, download
+from wheel_recipes.sources import MIB, bounded, digest, download
 from wheel_recipes.verify import verify
 
 MAIN = "refs/heads/main"
@@ -89,6 +90,8 @@ def platforms(package: Package) -> list[str]:
     if package.local_only:
         print(f"::notice::{package.name} is marked for local builds only")
         return []
+    if package.downloader:
+        return ["any"]
     for tag in package.targets:
         if index_platform(tag):
             tags.append(tag)
@@ -109,36 +112,14 @@ def build_verified(
             raise ValueError(f"Unexpected wheel for {tag}")
         if wheel.stat().st_size > MAX_UPLOAD:
             raise ValueError(f"Wheel exceeds the upload limit for {wheel.name}")
-        target = package.targets[tag]
-        archive = directory / filename(target.url)
-        if isinstance(target, SDK):
-            actual = verify(
-                wheel,
-                archive,
-                readme=package.readme,
-                runtime_sha256=package.runtime_sha256,
-                sdk=target.commands,
-                sha256=target.sha256,
-            )
-        elif package.checksums:
-            sums = directory / filename(package.checksums.url)
-            actual = verify(
-                wheel,
-                archive,
-                target.binary,
-                readme=package.readme,
-                runtime_sha256=package.runtime_sha256,
-                checksums=sums,
-            )
+        if tag == "any":
+            if not package.downloader or not package.readme:
+                raise ValueError("Expected a documented downloader")
+            actual = verify_downloader(wheel, digest(manifest(package)), package.readme)
         else:
-            actual = verify(
-                wheel,
-                archive,
-                target.binary,
-                readme=package.readme,
-                runtime_sha256=package.runtime_sha256,
-                sha256=target.sha256,
-            )
+            target = package.targets[tag]
+            archive = directory / filename(target.url)
+            actual = verify_bundled(package, tag, wheel, archive, directory)
         if actual != sha:
             raise ValueError(f"Reconstruction failed for {wheel.name}")
         print(f"{sha}  {wheel.name}")
@@ -146,6 +127,41 @@ def build_verified(
     if set(output.iterdir()) != {output / name for name in files}:
         raise ValueError("Unexpected files in wheel directory")
     return files
+
+
+def verify_bundled(
+    package: Package, tag: str, wheel: Path, archive: Path, directory: Path
+) -> str:
+    target = package.targets[tag]
+    if isinstance(target, SDK):
+        actual = verify(
+            wheel,
+            archive,
+            readme=package.readme,
+            runtime_sha256=package.runtime_sha256,
+            sdk=target.commands,
+            sha256=target.sha256,
+        )
+    elif package.checksums:
+        sums = directory / filename(package.checksums.url)
+        actual = verify(
+            wheel,
+            archive,
+            target.binary,
+            readme=package.readme,
+            runtime_sha256=package.runtime_sha256,
+            checksums=sums,
+        )
+    else:
+        actual = verify(
+            wheel,
+            archive,
+            target.binary,
+            readme=package.readme,
+            runtime_sha256=package.runtime_sha256,
+            sha256=target.sha256,
+        )
+    return actual
 
 
 def index_files(host: str, project: str, version: str) -> dict[str, str]:
@@ -219,7 +235,13 @@ def plan(before: str, ref: str) -> list[dict[str, str]]:
 def prepare(package: Package, ref: str, enabled: set[str], output: Path) -> str:
     tags = platforms(package)
     with tempfile.TemporaryDirectory() as temp:
-        download(package, tags, Path(temp))
+        if package.downloader:
+            for tag, expected in package.downloader.receipts.items():
+                if sdk_hash(package, tag, None) != expected:
+                    raise ValueError(f"Unexpected installation digest for {tag}")
+                print(f"Verified the pinned SDK and installation for {tag}")
+        else:
+            download(package, tags, Path(temp))
         files = build_verified(package, tags, Path(temp), output)
     if ref == MAIN and package.name not in enabled:
         print(f"::notice::{package.name} verified. Staging the complete wheel set.")
