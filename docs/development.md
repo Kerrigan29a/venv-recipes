@@ -18,7 +18,15 @@ uv build --out-dir dist/engine
 
 Ruff handles formatting, imports and basic correctness. ty checks the editor and command-line view of the project. mypy enforces complete annotations and checks the public recipe API. Both checkers use the package, recipes, CI scripts and tests as their default scope. The three tools target Python 3.11, matching `requires-python`. Run `uv run --locked ruff format .` to apply formatting.
 
-Support for macOS, Windows and Linux is required. CI installs a synthetic manager under Python 3.9 and 3.14 on Linux x86-64 and ARM64, macOS and Windows. To exercise a second installed interpreter locally, set `VENV_RECIPES_TEST_PYTHON` to its absolute path. The tests use small synthetic archives and simulated HTTP responses. The installed manager must resume an interrupted transfer in another process on every OS. Before rolling out a new provider, test its real downloads, launchers, verification and cleanup on the supported systems. The suite also exercises command-line verification without running a recipe, corrupted archives and wheels, unsafe paths, SDK links and POSIX launchers. Without a Zstandard implementation the compression round trip is skipped. Test the standard library implementation separately if Python 3.14 is available.
+## Required platform checks
+
+Support for macOS, Windows and Linux is required. CI runs on Linux x86-64 and ARM64, macOS Apple silicon and Windows x86-64. Each runner reproduces every public manager wheel from the catalog and compares it with its reviewed hash. It also checks the external inventory and exercises download recovery.
+
+The integration test installs a synthetic manager under Python 3.9 and 3.14. A simulated socket timeout triggers a retry. The process then stops partway through a transfer. A second process must request only the remaining bytes, verify the result and install it. To exercise a second installed interpreter locally, set `VENV_RECIPES_TEST_PYTHON` to its absolute path.
+
+Before rolling out a new provider, test real downloads, launchers, verification and cleanup on the supported systems. Cover architectures outside the CI matrix separately. Keep large SDKs out of routine PR tests.
+
+The full suite also exercises command-line verification without running a recipe, corrupted archives and wheels, unsafe paths, SDK links and POSIX launchers. Without a Zstandard implementation the compression round trip is skipped. Test the standard library implementation separately if Python 3.14 is available.
 
 ```bash
 uv run --locked --python 3.14 python -m unittest discover -s tests -v
