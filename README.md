@@ -29,5 +29,6 @@ When a pull request merges into `main`, GitHub Actions builds the changed recipe
 - [Build a wheel locally](docs/recipes.md#build-locally)
 - [Write a recipe or add a plugin](docs/recipes.md)
 - [Run tests and static checks](docs/development.md)
-- [Configure publishing and recover a partial release](docs/publishing.md)
+- [Release a recipe and recover a partial upload](docs/publishing.md)
+- [Run your own catalog with GitHub Actions, TestPyPI and PyPI](docs/own-catalog.md)
 - [Explore the research notes and threat model](notes/README.md)

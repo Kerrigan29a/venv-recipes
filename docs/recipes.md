@@ -124,6 +124,6 @@ See [verification](security.md) for trust inputs, [publishing](publishing.md) fo
 
 - Check redistribution permissions, notices, name collisions, [PyPI terms](https://policies.python.org/pypi.org/Terms-of-Use/) and [storage quotas](https://docs.pypi.org/project-management/storage-limits/). Prefer publication by the original producer.
 - Test each advertised [platform tag](https://packaging.python.org/en/latest/specifications/platform-compatibility-tags/) on the minimum supported OS. The generator cannot certify compatibility.
-- Separate build and verification from publication credentials. Review each recipe before merging. The automatic path uses dedicated accounts. The optional [Trusted Publishing path](publishing.md#optional-per-project-trusted-publishing) adds [publisher attestations](https://docs.pypi.org/attestations/producing-attestations/). Check the producer's archive evidence separately.
+- Separate build and verification from publication credentials. Review each recipe before merging. If you run your own catalog, [choose how GitHub Actions authenticates](own-catalog.md). Check the producer's archive evidence separately.
 - Document the upstream URL, signer, recipe revision, archive, executable and final wheel digests outside the wheel. Provide update history and a security contact.
 - Place a notice next to the install command on each package page. Identify the unofficial redistribution, explain that upstream verification is optional and link to the verification instructions for that release.
