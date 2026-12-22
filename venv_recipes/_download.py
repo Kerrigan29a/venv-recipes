@@ -12,8 +12,6 @@ import stat
 import sys
 import tempfile
 import unicodedata
-import urllib.error
-import urllib.request
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, replace
 from importlib import import_module
@@ -23,7 +21,6 @@ from urllib.parse import urlsplit
 
 from ._parallel import ordered_map, worker_count
 from ._progress import Progress
-from ._releases import Redirects
 from ._sdk_tree import (
     MAX_ENTRIES,
     MAX_SDK,
@@ -35,6 +32,7 @@ from ._sdk_tree import (
     copy_hash,
     write_tree,
 )
+from ._transfer import Redirects, download
 from .archives import tar_reader
 
 RECEIPT = ".venv-recipes.json"
@@ -107,42 +105,28 @@ def receive(
     progress: Progress | None = None,
 ) -> None:
     """Authenticate a private snapshot before passing any bytes to a decoder."""
-    label = "Reading SDK archive" if source is not None else "Downloading SDK"
-
-    def transfer(stream: Reader, length: int) -> bytes:
-        def update(size: int) -> None:
-            if progress is not None:
-                total = (length + MIB - 1) // MIB if 0 < length <= MAX_SDK else 0
-                done = total if size == length else size // MIB
-                progress.update(label, done, total, "MiB")
-
-        update(0)
-        return copy_hash(stream, dest, MAX_SDK, update)[0]
-
-    if source is not None:
-        if not source.is_file():
-            raise ValueError("Expected a regular SDK archive")
-        with source.open("rb") as stream:
-            sha = transfer(stream, os.fstat(stream.fileno()).st_size)
-    else:
+    if source is None:
         if os.environ.get("VENV_RECIPES_OFFLINE") == "1":
             raise ValueError(
                 "SDK missing in offline mode. Supply an archive with --archive."
             )
         guard = Redirects({urlsplit(target.url).netloc.lower(), *hosts})
-        guard.validate(target.url)
         if progress is not None:
             progress.update("Connecting to upstream")
-        opener = urllib.request.build_opener(guard)
-        try:
-            with opener.open(target.url, timeout=120) as response:
-                guard.validate(response.geturl())
-                length = response.headers.get("Content-Length", "")
-                total = int(length) if len(length) <= 10 and length.isdecimal() else 0
-                sha = transfer(response, total)
-        except urllib.error.HTTPError as error:
-            error.close()
-            raise ValueError(f"SDK download returned HTTP {error.code}") from error
+        download(target.url, target.sha256, dest, MAX_SDK, guard, 120, progress)
+        return
+    if not source.is_file():
+        raise ValueError("Expected a regular SDK archive")
+    with source.open("rb") as stream:
+        length = os.fstat(stream.fileno()).st_size
+        total = (length + MIB - 1) // MIB
+
+        def update(size: int) -> None:
+            if progress is not None:
+                done = total if size == length else size // MIB
+                progress.update("Reading SDK archive", done, total, "MiB")
+
+        sha, _ = copy_hash(stream, dest, MAX_SDK, update)
     if progress is not None:
         progress.update("Checking archive SHA-256")
     if sha.hex() != target.sha256:
@@ -240,12 +224,67 @@ def install_lock(directory: Path) -> Generator[None, None, None]:
         yield
 
 
+@contextmanager
+def _archive(
+    target: Target,
+    hosts: tuple[str, ...],
+    work: Path,
+    source: Path | None,
+    cache: Path | None,
+    progress: Progress | None,
+) -> Generator[IO[bytes], None, None]:
+    if source is not None or cache is None:
+        with tempfile.TemporaryFile(dir=work) as file:
+            receive(target, hosts, source, file, progress)
+            yield file
+        return
+    if os.environ.get("VENV_RECIPES_OFFLINE") == "1":
+        raise ValueError(
+            "SDK missing in offline mode. Supply an archive with --archive."
+        )
+    if not re.fullmatch("[0-9a-f]{64}", target.sha256):
+        raise ValueError("Invalid archive SHA-256")
+    private(cache).mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = private(cache / (target.sha256 + ".part"))
+    flags = os.O_RDWR | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    if path.exists():
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("Expected a private partial download")
+    else:
+        flags |= os.O_CREAT | os.O_EXCL
+    # Keep one handle from validation through decoding. Never save signed URLs.
+    verified = False
+    opened: os.stat_result | None = None
+    try:
+        with os.fdopen(os.open(path, flags, 0o600), "r+b") as partial:
+            handle = os.fstat(partial.fileno())
+            if not (
+                stat.S_ISREG(handle.st_mode)
+                and handle.st_nlink == 1
+                and os.path.samestat(handle, path.lstat())
+            ):
+                raise ValueError("Unsafe partial download")
+            opened = handle
+            receive(target, hosts, None, partial, progress)
+            verified = True
+            yield partial
+    finally:
+        # Windows requires the handle to be closed before unlinking.
+        if opened is not None and path.exists():
+            saved = path.lstat()
+            if os.path.samestat(opened, saved) and (verified or not saved.st_size):
+                path.unlink()
+
+
 def install(
     target: Target,
     directory: Path,
     hosts: tuple[str, ...],
     source: Path | None = None,
     progress: Progress | None = None,
+    *,
+    cache: Path | None = None,
 ) -> Target:
     """Stage an SDK and its lock together. Caller holds the installation lock."""
     if private(directory).exists():
@@ -257,8 +296,7 @@ def install(
         folder = pending / "tree"
         folder.mkdir(mode=0o700, parents=True)
         files = Inventory(folder, target.tag.startswith("win"), progress)
-        with tempfile.TemporaryFile(dir=work) as archive:
-            receive(target, hosts, source, archive, progress)
+        with _archive(target, hosts, Path(work), source, cache, progress) as archive:
             with closing(archive_entries(target.url, archive)) as entries:
                 _, commands, _, _ = write_tree(
                     files,

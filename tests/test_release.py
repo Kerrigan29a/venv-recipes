@@ -153,9 +153,9 @@ class ReleaseTests(unittest.TestCase):
     def test_prepare_and_promote(self) -> None:
         with (
             patch(
-                "urllib.request.urlopen",
-                side_effect=lambda url, timeout: addinfourl(
-                    io.BytesIO(self.raw), Message(), url
+                "urllib.request.OpenerDirector.open",
+                side_effect=lambda request, timeout: addinfourl(
+                    io.BytesIO(self.raw), Message(), request.full_url, 200
                 ),
             ),
             patch.object(release, "published") as index,

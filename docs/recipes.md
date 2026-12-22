@@ -1,5 +1,7 @@
 # Writing a recipe
 
+Use `venv-<tool>` for new public packages in this catalog. Keep the upstream command names, and use the distribution name as the manager command. The prefix is a naming convention. Check ownership and [PyPI naming restrictions](https://docs.pypi.org/project-management/choosing-a-name/) for each distribution.
+
 Each project gets its own directory under [recipes](../recipes/). Put the definition in `recipe.py`, the package documentation in `README.md` and any project-specific tests in `test_*.py`. An optional `plugin.py` supplies Python hooks for the installed tools. The engine has no project registry.
 
 Use a short directory name beginning with a lower-case letter, followed by lower-case letters, digits, underscores or hyphens. The directory identifies the recipe in Git. The `Package.name` field identifies its distribution on the index.

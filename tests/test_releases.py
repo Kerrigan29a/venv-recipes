@@ -157,6 +157,7 @@ class ReleasesTests(unittest.TestCase):
             POLICY.resolve(TAG, verified, "2" * 64)
 
     def test_metadata_redirect_errors_and_size(self) -> None:
+        self.enterContext(patch("time.sleep"))
         with patch("urllib.request.build_opener") as network:
             request = network.return_value.open
             request.return_value = addinfourl(

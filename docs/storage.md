@@ -4,6 +4,14 @@ Recipes using [Runtime](recipes.md#runtime-settings) install a small Python laun
 
 Bundled tools live under `<venv>/share/venv-recipes/<distribution>/bin/`. [Managers](recipes.md#sdk-managers) store SDKs under `versions/<version>/tree/`. A sibling `lock.json` binds each installation to the release tag, URL, checksum and installation receipt. The `active` file selects a verified version. Use `<distribution> remove VERSION` to preview removing an inactive SDK and add `--apply` to remove it. A temporary copy of the archive and the extracted files coexist during installation. A forced termination can leave staging data. The install lock is released by the OS. Directly running a binary bypasses the launcher and its checks.
 
+## Download recovery
+
+The installed manager writes a partial archive to `cache/downloads/<sha256>.part` under its private state. After a network failure or interruption, repeat the same command. An exact version or approved lock keeps the release fixed. A changed upstream digest starts a different download. Commands never reuse a stored redirect URL, which might have expired or include credentials. A completed transfer is removed from the cache after installation. Stop ongoing installs before previewing cache removal with `<distribution>-clean` and applying it with `--apply`.
+
+For transient errors, an individual request can be retried three times after 1, 2 and 4 seconds. A longer valid [Retry-After](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3) takes precedence. If the requested wait exceeds 30 seconds the manager stops and leaves partial bytes for a later invocation. The manager validates [partial responses](https://www.rfc-editor.org/rfc/rfc9110.html#section-14.4) before appending. A full response replaces earlier bytes. A stale partial file can require a clean download. TLS errors, disallowed origins and a mismatched full archive digest stop the operation. Only a matching complete SHA-256 permits extraction.
+
+Generator builds and fetches can retry during a single invocation. Persistent partial files are limited to the installed manager. Local archives supplied by the user stay untouched.
+
 ## What goes where
 
 Consult the [individual recipe READMEs](../recipes/) for the upstream locations, redirections and remaining side effects. These descriptions also appear on the corresponding package pages.

@@ -32,9 +32,10 @@ from venv_recipes._download import (
     select_host,
 )
 from venv_recipes._progress import Progress
-from venv_recipes._releases import Redirects, Release
+from venv_recipes._releases import Release
 from venv_recipes._runtime import Launcher
 from venv_recipes._selection import Selection
+from venv_recipes._transfer import Redirects
 from venv_recipes.build import build
 from venv_recipes.manager import (
     manifest,
@@ -275,14 +276,18 @@ class ManagerTests(unittest.TestCase):
             render_manager(self.native)
 
     def test_first_use_download_and_offline_reuse(self) -> None:
-        response = addinfourl(io.BytesIO(self.data), Message(), f"https://{CDN}/file")
+        response = addinfourl(
+            io.BytesIO(self.data), Message(), f"https://{CDN}/file", 200
+        )
         with patch("urllib.request.build_opener") as network:
             network.return_value.open.return_value = response
             self.selection.use("1.2.3", Progress(), locked=self.target)
             folder = self.selection.folder(self.target)
             with patch.dict(os.environ, VENV_RECIPES_OFFLINE="1"):
                 self.assertEqual(self.selection.use("1.2.3", Progress()), self.target)
-            network.return_value.open.assert_called_once_with(URL, timeout=120)
+            network.return_value.open.assert_called_once()
+            self.assertEqual(network.return_value.open.call_args.args[0].full_url, URL)
+            self.assertEqual(network.return_value.open.call_args.kwargs["timeout"], 120)
         self.assertTrue(response.closed)
         self.assertFalse((folder / "bin/other").is_symlink())
         self.assertEqual((folder / "bin/other").read_bytes(), b"command")
@@ -312,6 +317,55 @@ class ManagerTests(unittest.TestCase):
                     self.extract(self.target, self.file)
             unpack.assert_not_called()
         self.assertEqual(list(self.selection.versions.iterdir()), [])
+
+    def test_interruption_resumes_in_a_new_manager_and_keeps_the_old_sdk(self) -> None:
+        self.cli(
+            "use", "1.2.4", "--archive", str(self.file), "--sha256", self.sdk.sha256
+        )
+        length = len(self.data)
+        first = Message()
+        first["Content-Length"] = str(length)
+        part = self.state / "cache/downloads" / (self.sdk.sha256 + ".part")
+        with (
+            patch("venv_recipes._download.archive_entries") as unpack,
+            patch("time.sleep", side_effect=KeyboardInterrupt),
+            patch(
+                "urllib.request.OpenerDirector.open",
+                return_value=addinfourl(io.BytesIO(self.data[:40]), first, URL, 200),
+            ),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.selection.use("1.2.3", Progress(), locked=self.target)
+        unpack.assert_not_called()
+        self.assertEqual(self.cli("current"), "1.2.4\n")
+        self.assertFalse(self.selection.directory("1.2.3").exists())
+        self.assertEqual(part.read_bytes(), self.data[:40])
+        second = Message()
+        second["Content-Range"] = f"bytes 40-{length - 1}/{length}"
+        remaining = addinfourl(io.BytesIO(self.data[40:]), second, URL, 206)
+        fresh = Selection(self.manager, TAG, self.state)
+        with patch("urllib.request.OpenerDirector.open", return_value=remaining) as net:
+            self.assertEqual(
+                fresh.use("1.2.3", Progress(), locked=self.target), self.target
+            )
+        self.assertEqual(net.call_args.args[0].get_header("Range"), "bytes=40-")
+        self.assertEqual(self.cli("current"), "1.2.3\n")
+        self.assertFalse(part.exists())
+
+    def test_partial_download_cannot_overwrite_another_file(self) -> None:
+        part = self.state / "cache/downloads" / (self.sdk.sha256 + ".part")
+        part.parent.mkdir(parents=True)
+        with patch("urllib.request.build_opener") as network:
+            os.link(self.file, part)
+            with self.assertRaisesRegex(ValueError, "private partial"):
+                self.selection.use("1.2.3", Progress(), locked=self.target)
+            if os.name != "nt":
+                part.unlink()
+                part.symlink_to(self.file)
+                with self.assertRaisesRegex(ValueError, "redirected"):
+                    self.selection.use("1.2.3", Progress(), locked=self.target)
+        network.assert_not_called()
+        self.assertEqual(self.file.read_bytes(), self.data)
 
     def test_redirect_policy_checks_every_hop(self) -> None:
         guard = Redirects({"example.org", CDN})
@@ -547,7 +601,7 @@ class ManagerTests(unittest.TestCase):
             ),
         ):
             net.return_value.open.return_value = addinfourl(
-                io.BytesIO(self.data), Message(), URL
+                io.BytesIO(self.data), Message(), URL, 200
             )
             self.assertEqual(
                 release.prepare(self.package, release.MAIN, set(), base), "preview"
@@ -599,7 +653,7 @@ class ManagerTests(unittest.TestCase):
             patch("urllib.request.build_opener") as network,
         ):
             network.return_value.open.return_value = addinfourl(
-                io.BytesIO(self.data), Message(), f"https://{CDN}/file"
+                io.BytesIO(self.data), Message(), f"https://{CDN}/file", 200
             )
             target = self.selection.launch_target("tool", progress)
             self.assertEqual(target.version, "2.0.0")
@@ -613,8 +667,10 @@ class ManagerTests(unittest.TestCase):
                 self.assertEqual(self.cli("use", "2.0.0"), "2.0.0\n")
             self.assertEqual(json.loads(self.cli("lock")), target.lock())
             resolve.assert_called_once_with("stable")
-            network.return_value.open.assert_called_once_with(
-                SOURCE.asset_url("2.0.0", "demo.tar.gz"), timeout=120
+            network.return_value.open.assert_called_once()
+            self.assertEqual(
+                network.return_value.open.call_args.args[0].full_url,
+                SOURCE.asset_url("2.0.0", "demo.tar.gz"),
             )
 
     def test_list_prereleases_unavailable_assets_and_unhashed_versions(self) -> None:

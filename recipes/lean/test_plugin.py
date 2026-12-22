@@ -19,7 +19,7 @@ class PluginTests(unittest.TestCase):
 
     def test_entry_points(self) -> None:
         recipe = load(Path(__file__).parent)
-        self.assertTrue(recipe.local_only)
+        self.assertFalse(recipe.local_only)
         manager = recipe.manager
         assert manager is not None
         self.assertEqual(recipe.name, "venv-lean4")

@@ -2,21 +2,21 @@
 
 This unofficial package manages [Lean 4 releases](https://github.com/leanprover/lean4/releases) inside one virtual environment. The Python wheel contains the manager and launchers. **The first invocation of a tool downloads the latest stable SDK**, unless you select a version first. The environment keeps that selection until you explicitly change it.
 
-## Install the local preview
-
-This pilot is currently available from a reviewed checkout only. Use a new environment with Python 3.14 and its standard Zstandard decoder. These commands build one small manager wheel without downloading the SDK.
+## Install
 
 ```bash
-python3.14 -m venv_recipes build recipes/lean --manager --out-dir dist/new
 uv venv --python 3.14 .venv
 source .venv/bin/activate
-uv --no-config --offline pip install --no-index --only-binary=:all: --require-hashes \
-  --find-links dist/new -r recipes/lean/requirements.txt
+uv pip install --only-binary=:all: venv-lean4==0.1.0
 lean --version
 lake --version
 ```
 
-On Windows use `.venv\Scripts\Activate.ps1` in PowerShell. Python 3.9 also needs `backports.zstd==1.3.0`. Python 3.10–3.13 need `backports.zstd==1.9.0`. Verify those dependencies separately if you use them. The Python package version identifies the manager. It does not pin Lean.
+On Windows, replace the activation line with `.\.venv\Scripts\Activate.ps1` in PowerShell. With an activated, pip-enabled environment, use `python -m pip install --only-binary=:all: venv-lean4==0.1.0`. The package version identifies the manager. It does not pin Lean.
+
+Installing by name trusts the Python wheel and any decoder. **Before running any of their code**, you can instead install using `uv pip install --only-binary=:all: --require-hashes -r requirements.txt`. Obtain [requirements.txt](https://github.com/Kerrigan29a/venv-recipes/blob/main/recipes/lean/requirements.txt) from a reviewed commit matching the package. Check the dependency versions and hashes independently.
+
+A maintained Python with `compression.zstd` (3.14+) avoids an extra dependency. Python 3.9 uses `backports.zstd==1.3.0`. Python 3.10–3.13 use `backports.zstd==1.9.0`. When installing the preview from TestPyPI, install the applicable decoder from PyPI first and request only the preview wheel from TestPyPI. See the [separate index commands](https://github.com/Kerrigan29a/venv-recipes#install-a-package).
 
 ## Choose a version
 
@@ -53,6 +53,14 @@ The first command verifies the installed SDK and prints a platform-specific lock
 In a fresh environment on the same platform, `venv-lean4 use --lock lean-sdk.lock.json` downloads only the approved SDK and requires the expected installation digest. Add `--archive PATH` to work entirely offline. Another offline option is `venv-lean4 use 4.37.1 --archive PATH --sha256 "$APPROVED_SHA256"`. With an explicit archive and digest, you supply the trust decision.
 
 Use `VENV_RECIPES_OFFLINE=1` to disable network access by the manager. Lake, Lean and project code can still access the network. The GitHub API can rate-limit discovery. Existing SDKs continue to work. Progress appears on interactive standard error. Use `VENV_RECIPES_PROGRESS=off` to hide it or `ansi-footer` to opt into an independently trusted `ansi_footer` module on Python 3.12+.
+
+## Interrupted downloads
+
+Run the same command again. The manager keeps unfinished downloads under `<venv>/var/venv-recipes/venv-lean4/cache/downloads/`, keyed by the expected SHA-256. It requests the remaining bytes from the official release. If the server ignores the range, the manager starts over. The entire file must match the approved hash before extraction. No signed redirect URLs are saved.
+
+Transient failures get up to three retries with increasing delays. If the connection stays down, you can retry later. The previous working SDK stays selected until the replacement passes verification. Use an exact version or a lock to continue the same release if the upstream stable version has changed.
+
+To discard an interrupted download, stop all installations, preview `venv-lean4-clean` and add `--apply` to clear caches and temporary files. For an unreliable or offline connection, you can also bring a complete archive from another machine and use `--archive` with an approved SDK lock.
 
 ## Compatibility and size
 

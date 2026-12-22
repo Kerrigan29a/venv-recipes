@@ -43,7 +43,7 @@ jobs:
     name: portability (${{ matrix.os }})
     if: github.event_name == 'pull_request' || !github.event.deleted
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -68,12 +68,17 @@ jobs:
           python-version: '3.14'
       - name: Check external file integrity on a native runner
         run: uv run --no-project --python 3.14 python -W error -m unittest discover -s tests -p test_integrity.py -v
+      - name: Exercise interrupted downloads and range validation
+        run: uv run --no-project --python 3.14 python -W error -m unittest discover -s tests -p test_transfer.py -v
       - name: Install an isolated compatibility interpreter
         run: uv python install --no-bin 3.9
       - name: Install and verify a synthetic manager on Python 3.9 and 3.14
         env:
           VENV_RECIPES_TEST_PYTHON: '3.9'
         run: uv run --no-project --python 3.14 python -W error -m unittest discover -s tests -p test_portability.py -v
+      - name: Validate the pinned native SDK for this pilot
+        if: github.event_name == 'pull_request' && github.head_ref == 'recipes/venv-lean4'
+        run: uv run --no-project --python 3.14 python -m recipes.lean.validate_native
 
   plan:
     if: >-

@@ -8,11 +8,10 @@ import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from http.client import HTTPMessage
-from typing import IO, Iterator
-from urllib.parse import urlsplit
+from typing import Iterator
 
 from ._sdk_tree import MIB, bounded
+from ._transfer import Redirects, retry
 
 _NUMERIC = r"(?:0|[1-9][0-9]{0,8})"
 _STABLE = rf"{_NUMERIC}(?:\.{_NUMERIC}){{1,3}}"
@@ -35,28 +34,6 @@ def sha256(value: str) -> str:
     if not isinstance(value, str) or not re.fullmatch("[a-f0-9]{64}", value):
         raise ValueError("Expected a lowercase SHA-256 digest")
     return value
-
-
-class Redirects(urllib.request.HTTPRedirectHandler):
-    def __init__(self, hosts: set[str]) -> None:
-        self.hosts = hosts
-
-    def validate(self, url: str) -> None:
-        parts = urlsplit(url)
-        if parts.scheme != "https" or parts.netloc.lower() not in self.hosts:
-            raise ValueError("Unapproved SDK download origin")
-
-    def redirect_request(
-        self,
-        req: urllib.request.Request,
-        fp: IO[bytes],
-        code: int,
-        msg: str,
-        headers: HTTPMessage,
-        newurl: str,
-    ) -> urllib.request.Request | None:
-        self.validate(newurl)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 @dataclass(frozen=True)
@@ -119,11 +96,15 @@ class GitHubReleases:
             },
         )
         opener = urllib.request.build_opener(Redirects({"api.github.com"}))
-        try:
+
+        def get_page() -> bytes:
             with opener.open(request, timeout=30) as response:
                 if response.geturl() != url:
                     raise ValueError("Unexpected release metadata redirect")
-                return json.loads(bounded(response, 8 * MIB))
+                return bounded(response, 8 * MIB)
+
+        try:
+            return json.loads(retry(get_page))
         except urllib.error.HTTPError as error:
             error.close()
             if error.code == 404:
