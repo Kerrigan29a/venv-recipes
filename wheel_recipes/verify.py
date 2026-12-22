@@ -11,12 +11,13 @@ from typing import IO, Any
 from . import SDK, Asset, LicenseSection, Package, Pin, Runtime, filename, require
 from .build import render
 from .runtime import module_name
-from .sdk import MAX_ENTRIES, MAX_OUTPUT, copy_hash, render_sdk
+from .sdk import MAX_ENTRIES, MAX_OUTPUT, render_sdk
 from .sources import (
     MAX_ARCHIVE,
     MAX_EVIDENCE,
     MAX_WHEEL,
     check,
+    copy_hash,
     digest,
     local,
     lookup,

@@ -1,8 +1,10 @@
 # GitHub CLI · local-gh
 
-Unofficial redistribution of GitHub CLI 2.108.0 for macOS, Linux and Windows on Intel and ARM64. A normal pip or uv installation skips upstream verification.
+Unofficial redistribution of GitHub CLI 2.108.0. A normal pip or uv installation skips upstream verification.
 
 The [official release](https://github.com/cli/cli/releases/tag/v2.108.0) provides ZIP and tar.gz archives. The recipe pins the upstream checksum list.
+
+The nine wheels cover macOS on x86-64 and ARM64, Linux on x86, x86-64, ARMv6 and ARM64, and Windows on x86, x86-64 and ARM64. The Windows ZIPs use the path `bin/gh.exe` without an enclosing directory.
 
 ## Build and install
 

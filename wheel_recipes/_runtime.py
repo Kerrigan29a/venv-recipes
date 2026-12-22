@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -23,6 +24,29 @@ def state_path(prefix: Path, name: str) -> Path:
     if root.resolve() != root:
         raise SystemExit("Refusing a redirected state directory")
     return root
+
+
+def make_writable(root: Path) -> None:
+    """Prepare a private cache for removal without changing redirected paths."""
+    for parent, directories, files in os.walk(root, followlinks=False):
+        directory = Path(parent)
+        # Older Windows interpreters can walk through a directory junction.
+        if directory.resolve() != directory:
+            directories.clear()
+            continue
+        directory.chmod(0o700)
+        if os.name == "nt":
+            # Windows also requires clearing the read-only flag on files.
+            for name in files:
+                path = directory / name
+                info = path.lstat()
+                if (
+                    stat.S_ISREG(info.st_mode)
+                    and not info.st_mode & stat.S_IWRITE
+                    and info.st_nlink == 1
+                    and path.resolve() == path
+                ):
+                    path.chmod(stat.S_IREAD | stat.S_IWRITE)
 
 
 @dataclass(frozen=True)
@@ -130,6 +154,5 @@ class Launcher:
             print(path)
             if args.apply:
                 if self.writable_directories:
-                    for parent, _, _ in os.walk(path, followlinks=False):
-                        os.chmod(parent, 0o700)
+                    make_writable(path)
                 shutil.rmtree(path)

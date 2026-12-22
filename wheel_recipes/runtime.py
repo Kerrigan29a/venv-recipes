@@ -15,7 +15,7 @@ def runtime_files(package: Package, tag: str, info: str) -> dict[str, bytes]:
     if runtime is None:
         return {}
     target = package.targets[tag]
-    commands = target.commands if isinstance(target, SDK) else (target.command,)
+    commands = target.executables(tag) if isinstance(target, SDK) else (target.command,)
     module = module_name(package.name)
     source = Path(__file__).with_name("_runtime.py").read_text(encoding="utf-8")
     settings = json.dumps(runtime.settings(), sort_keys=True, separators=(",", ":"))

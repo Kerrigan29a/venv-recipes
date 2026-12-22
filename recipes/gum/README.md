@@ -1,8 +1,12 @@
 # Gum · local-gum
 
-Unofficial redistribution of Gum 2.0.2 for macOS and Linux on Intel and ARM64, and Windows x86-64. A normal pip or uv installation skips upstream verification.
+Unofficial redistribution of Gum 2.0.2. A normal pip or uv installation skips upstream verification.
 
 The [official release](https://github.com/charmbracelet/gum/releases/tag/v2.0.2) includes a checksum list and a Sigstore bundle. The recipe pins both. Digest checks alone do not authenticate the signing identity.
+
+The nine wheels cover macOS on x86-64 and ARM64, Linux on x86, x86-64, ARMv6, ARMv7 and ARM64, and Windows on x86 and x86-64.
+
+The other 15 archives cover FreeBSD, NetBSD and OpenBSD on x86, x86-64, ARMv6, ARMv7 and ARM64. Use `python -m wheel_recipes targets recipes/gum` to list selectors. The [archive guide](https://github.com/Kerrigan29a/wheel-recipes/blob/main/docs/recipes.md#upstream-archives) explains how to fetch a verified download or build a local wheel on a matching host.
 
 ## Build and install
 

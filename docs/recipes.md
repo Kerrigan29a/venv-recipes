@@ -39,9 +39,34 @@ Command wheels accept ZIP, tar.gz and tar.zst inputs. Current limits are 100 MiB
 
 ## SDKs
 
-An `SDK(url, root, commands, sha256)` describes a complete POSIX toolchain. Pin the archive directly. The root identifies the upstream directory. List the executable basenames under its `bin/` directory in an ordered tuple. For example, `commands=("compiler", "formatter")` exposes two tools. For a single command use `("compiler",)`. During verification pass the same ordered names as `--sdk compiler,formatter`.
+An `SDK(url, root, commands, sha256)` describes a complete toolchain from a ZIP, tar.gz or tar.zst archive. Pin the archive directly. The root identifies the upstream directory. List the command names under its `bin/` directory in an ordered tuple. For example, `commands=("compiler", "formatter")` exposes two tools. For a single command use `("compiler",)`. During verification pass the same ordered names as `--sdk compiler,formatter`.
 
-The generator copies internal links as files, normalizes modes to 0644 or 0755, and rejects unsafe paths, duplicates, dangling links, cycles and special files. It limits each compressed tar input to 1 GiB, the expanded tree to 6 GiB and the wheel to 2 GiB. Allow space for reconstruction during verification. Different DEFLATE implementations can produce different wheel bytes.
+Windows SDKs require `runtime=Runtime(...)`. The builder looks up `bin/compiler.exe` for `compiler` and creates a console entry point named `compiler`. List only the commands available on each platform. Other files stay inside the SDK. On Unix, each declared command must have its executable bit set.
+
+The generator copies internal tar links as files, normalizes modes to 0644 or 0755, and rejects unsafe paths, duplicates, dangling links, cycles, ZIP links and special files. It limits each input to 1 GiB, the expanded tree to 6 GiB and the wheel to 2 GiB. Allow space for reconstruction during verification. Different DEFLATE implementations can produce different wheel bytes.
+
+## Upstream archives
+
+Inventory each distinct precompiled OS and CPU combination in a release. When the same build comes in several formats, choose one official archive with verification evidence. Use `targets` for fixed wheel tags. For releases that depend on the exact host OS version or CPU byte order, use a second mapping, `archives`, with selectors such as `freebsd-amd64`. Each value is an ordinary `Asset` or `SDK`. Both mappings share the same pins and runtime policy.
+
+After [installing the generator](#build-locally), list the available selectors and save one original download in a fresh directory. These commands execute the trusted recipe. Set `PROJECT` and `SELECTOR` to the chosen directory name and selector.
+
+```bash
+wheel-recipes targets "recipes/${PROJECT:?}"
+wheel-recipes fetch "recipes/$PROJECT" --platform "${SELECTOR:?}" --out-dir inputs
+```
+
+`fetch` accepts a wheel tag or an archive selector. It verifies the SHA-256 of the entire download and any pinned checksum list or signature bundle before writing the final files. A matching bundle hash does not authenticate a signer. Use the project's verification instructions for that. Add `--from-dir DIR` to verify local copies offline.
+
+For a fixed wheel tag use `build --platform TAG`. For an archive selector on a supported host, build against the current interpreter's [platform tag](https://packaging.python.org/en/latest/specifications/platform-compatibility-tags/) instead.
+
+```bash
+wheel-recipes build "recipes/$PROJECT" --native "$SELECTOR" --from-dir inputs --out-dir dist/new
+```
+
+`--native` checks the OS, CPU, interpreter bitness and, where needed, byte order. It supports matching BSD, AIX, Solaris, illumos and Linux MIPS targets. Solaris and illumos both identify as SunOS, so select the correct archive yourself. Keep these wheels on the build host. Some platform tags omit details such as MIPS byte order. If a host cannot be matched or has no suitable Python interpreter, fetch the archive on another machine and follow upstream installation instructions. Raw downloads have no Wheel Recipes launcher, storage isolation or cleanup command.
+
+`build --all` covers the fixed wheel targets only. CI never uploads archive selectors or host-specific builds. The `index candidate` label describes eligibility under this catalog's rules. Check actual availability and compatibility separately.
 
 ## Runtime settings
 

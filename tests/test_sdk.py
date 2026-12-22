@@ -208,6 +208,104 @@ class SDKTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing executable"):
             self.build()
 
+    def zip_sdk(self, extra: str | zipfile.ZipInfo | None = None) -> Package:
+        self.path = self.root / "sdk.zip"
+        with zipfile.ZipFile(self.path, "w", zipfile.ZIP_DEFLATED) as source:
+            source.writestr("root/", b"")
+            source.writestr("root/LICENSE", b"License")
+            for cmd in COMMANDS:
+                source.writestr(f"root/bin/{cmd}.exe", b"MZfixture")
+            if extra is not None:
+                source.writestr(extra, b"extra")
+        self.sdk = SDK(
+            "https://example.org/sdk.zip",
+            "root",
+            COMMANDS,
+            digest(self.path.read_bytes()),
+        )
+        return Package("demo", "1.2", "MIT", {"win32": self.sdk}, runtime=Runtime())
+
+    def test_windows_sdk_uses_native_executables_and_logical_entry_points(self) -> None:
+        package = self.zip_sdk()
+        for tag in ("win32", "win_amd64", "win_arm64"):
+            with self.subTest(tag=tag):
+                pkg = replace(package, targets={tag: self.sdk})
+                [(wheel, sha)] = build(pkg, [tag], self.root, self.out)
+                self.assertEqual(
+                    verify(
+                        wheel,
+                        self.path,
+                        sdk=COMMANDS,
+                        sha256=self.sdk.sha256,
+                        runtime_sha256=pkg.runtime_sha256,
+                    ),
+                    sha,
+                )
+                with zipfile.ZipFile(wheel) as z:
+                    module = z.read("_wheel_recipes_demo/__init__.py")
+                    entries = z.read("demo-1.2.dist-info/entry_points.txt")
+                    self.assertIn(b"launch('compiler.exe')", module)
+                    self.assertIn(b"formatter = _wheel_recipes_demo:run_1", entries)
+                    self.assertNotIn(b".exe =", entries)
+                    self.assertIn(
+                        b"toolchain for Windows", z.read("demo-1.2.dist-info/METADATA")
+                    )
+                    self.assertEqual(
+                        z.read(
+                            "demo-1.2.data/data/share/wheel-recipes/demo/bin/compiler.exe"
+                        ),
+                        b"MZfixture",
+                    )
+
+    def test_sdk_zip_rejects_special_files_and_unsafe_paths(self) -> None:
+        link = zipfile.ZipInfo("root/link")
+        link.create_system = 3
+        link.external_attr = 0o120777 << 16
+        for path in (
+            "root/BIN/compiler.EXE",
+            "root/bin/compiler.exe/child",
+            "root/bin",
+            "root/file.",
+            "root/.. /escape",
+            "root/nul.txt",
+            "root/COM1",
+            "root/../escape",
+            "root/tmp:stream",
+            "unrelated/entry",
+            link,
+        ):
+            with self.subTest(path=path):
+                pkg = self.zip_sdk(path)
+                with self.assertRaises(ValueError):
+                    list(build(pkg, ["win32"], self.root, self.out))
+                self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_zip_bytes_are_verified_before_parsing(self) -> None:
+        pkg = self.zip_sdk()
+        self.path.write_bytes(b"corrupt")
+        with patch("zipfile.ZipFile", wraps=zipfile.ZipFile) as reader:
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                list(build(pkg, ["win32"], self.root, self.out))
+            self.assertEqual([call.args[1] for call in reader.call_args_list], ["w"])
+
+    def test_zip_permissions_are_required_for_posix_commands(self) -> None:
+        self.path = self.root / "posix.zip"
+        with zipfile.ZipFile(self.path, "w") as archive:
+            archive.writestr("root/LICENSE", b"License")
+            member = zipfile.ZipInfo("root/bin/test")
+            member.create_system = 3
+            member.external_attr = 0o100644 << 16
+            archive.writestr(member, b"program")
+        sdk = SDK(
+            "https://example.org/posix.zip",
+            "root",
+            ("test",),
+            digest(self.path.read_bytes()),
+        )
+        pkg = Package("demo", "1.2", "MIT", {TAG: sdk})
+        with self.assertRaisesRegex(ValueError, "Missing executable"):
+            list(build(pkg, [TAG], self.root, self.out))
+
     def test_cli_and_requirements(self) -> None:
         self.prepare()
         wheel, sha = self.build()

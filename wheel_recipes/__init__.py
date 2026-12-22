@@ -2,10 +2,11 @@
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 from .archives import TAR_SUFFIXES
+from .platforms import is_windows, wheel_platform
 from .policy import Runtime as Runtime
 from .policy import read_plugin as read_plugin
 
@@ -82,7 +83,7 @@ class Asset:
 
 @dataclass(frozen=True)
 class SDK:
-    """Whole POSIX toolchain exposing an ordered selection of bin/ commands."""
+    """Whole toolchain exposing an ordered selection of bin/ commands."""
 
     url: str
     root: str
@@ -91,7 +92,7 @@ class SDK:
 
     def __post_init__(self) -> None:
         Pin(self.url, self.sha256)
-        if not filename(self.url).endswith(TAR_SUFFIXES):
+        if not filename(self.url).endswith((*TAR_SUFFIXES, ".zip")):
             raise ValueError("Unsupported SDK archive format")
         require(r"[A-Za-z0-9][A-Za-z0-9_.+-]*", self.root, "SDK root")
         if not isinstance(self.commands, tuple) or not self.commands:
@@ -100,6 +101,11 @@ class SDK:
             require(r"[A-Za-z0-9][A-Za-z0-9_+-]*", command, "SDK command")
         if len(set(map(str.casefold, self.commands))) != len(self.commands):
             raise ValueError("Duplicate SDK command")
+
+    def executables(self, tag: str) -> tuple[str, ...]:
+        if is_windows(tag):
+            return tuple(name + ".exe" for name in self.commands)
+        return self.commands
 
 
 @dataclass(frozen=True)
@@ -114,6 +120,7 @@ class Package:
     runtime: Runtime | None = None
     readme: str | None = None
     local_only: bool = False
+    archives: Mapping[str, Asset | SDK] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         require(r"[a-z0-9]+(-[a-z0-9]+)*", self.name, "distribution name")
@@ -139,17 +146,18 @@ class Package:
             not isinstance(self.signature, Pin) or not self.checksums
         ):
             raise ValueError("A signature must refer to a pinned checksum list")
-        if not self.targets:
+        if not self.targets and not self.archives:
             raise ValueError("At least one target is required")
         if self.runtime is not None and not isinstance(self.runtime, Runtime):
             raise ValueError("Expected a Runtime declaration")
-        for tag, asset in self.targets.items():
-            require(
-                r"(macosx_[0-9]+_[0-9]+_(arm64|x86_64)|win_(amd64|arm64)|linux_(aarch64|x86_64)|"
-                r"(manylinux|musllinux)_[0-9]+_[0-9]+_(aarch64|x86_64))",
-                tag,
-                "platform tag",
-            )
+        for tag in self.targets:
+            if not isinstance(tag, str) or not wheel_platform(tag):
+                raise ValueError("Invalid platform tag")
+        for selector in self.archives:
+            require(r"[a-z0-9]+(?:[-_][a-z0-9]+)*", selector, "archive selector")
+            if selector in self.targets:
+                raise ValueError("Duplicate platform selector")
+        for tag, asset in {**self.targets, **self.archives}.items():
             if not isinstance(asset, (Asset, SDK)):
                 raise ValueError("Expected an Asset or SDK for each platform")
             commands = (
@@ -160,10 +168,14 @@ class Package:
             if self.runtime and f"{self.name}-clean" in map(str.casefold, commands):
                 raise ValueError("Command conflicts with cleanup entry point")
             if isinstance(asset, SDK):
-                if tag.startswith("win_") or self.checksums is not None:
-                    raise ValueError("SDKs require POSIX and direct SHA-256 pins")
+                if self.checksums is not None:
+                    raise ValueError("SDKs require direct SHA-256 pins")
+                if is_windows(tag) and self.runtime is None:
+                    raise ValueError("Windows SDKs require a runtime")
                 continue
-            if tag.startswith("win_") != asset.command.endswith(".exe"):
+            if tag in self.targets and is_windows(tag) != asset.command.endswith(
+                ".exe"
+            ):
                 raise ValueError("Incorrect executable suffix for platform")
             if asset.sha256 is None and self.checksums is None:
                 raise ValueError("Pin the archive or its official checksum list")

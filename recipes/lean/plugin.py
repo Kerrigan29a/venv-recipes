@@ -26,8 +26,11 @@ def lake_entries(project: Path) -> dict[str, list[int]]:
         base = project / ".lake" / folder
         if not base.is_dir() or base.resolve() != base:
             continue
-        for parent, _, names in os.walk(base, followlinks=False):
+        for parent, directories, names in os.walk(base, followlinks=False):
             directory = Path(parent)
+            if directory.resolve() != directory:
+                directories.clear()
+                continue
             info = directory.lstat()
             files[str(directory.relative_to(project))] = [info.st_dev, info.st_ino]
             for name in names:
@@ -61,7 +64,7 @@ def read_ledger(path: Path) -> dict[str, list[int]]:
 
 
 def run(command: str, args: list[str], env: dict[str, str], root: Path) -> int | None:
-    if command != "lake":
+    if command not in ("lake", "lake.exe"):
         return None
     project = Path.cwd()
     path = ledger(root, project)

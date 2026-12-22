@@ -18,6 +18,14 @@ Use one GitHub repository to publish a separate PyPI project for each recipe. Bo
 2. In **Settings → Secrets and variables → Actions → Variables**, create the [repository variable](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-variables) `PUBLISH_ON_MERGE` with value `false`. This pauses both models. Deleting the variable selects Trusted Publishing.
 3. Review the workflows, recipes and plugins before enabling GitHub Actions. Protect `main` and restrict who can change workflows. In **Actions**, enable workflows if prompted. Always target your own repository when opening pull requests.
 
+## Protect the publishing branch
+
+Before adding secrets, create a [ruleset for `main`](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets). Require pull requests, successful CI and CodeQL results. Block deletions and force pushes. Let the checks run once before making them mandatory. A solo maintainer can require a PR with zero approvals. This still lets a writer merge their own change. Require an independent review when another maintainer is available, especially for changes to workflows, the builder or executable recipes.
+
+In [Actions settings](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository), require full commit SHAs for actions. Keep the default token read-only and prevent workflows from approving PRs. Review changes to reusable workflows separately.
+
+In **Advanced Security**, enable private vulnerability reporting, secret scanning with push protection, the dependency graph, Dependabot alerts and security updates. Use [CodeQL default setup](https://docs.github.com/en/code-security/code-scanning/enabling-code-scanning/configuring-default-setup-for-code-scanning) for Python and GitHub Actions. Start with **High or higher** for security alerts and **Only errors** for standard alerts. Check which dependencies the graph actually lists. [Dependabot](https://docs.github.com/en/code-security/reference/supply-chain-security/supported-ecosystems-and-repositories) can propose updates to `uv` dependencies and GitHub Actions. It does not track arbitrary download URLs in Python recipes. Review upstream releases and pins separately.
+
 ## Make the catalog yours
 
 Clone your copy and remove any recipe directories you do not plan to maintain. Check [permission to redistribute the packaging code](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository) and the license of each upstream binary. Keep [the catalog](../recipes/README.md) in sync with your recipes.

@@ -13,6 +13,7 @@ from email.parser import BytesParser
 from pathlib import Path
 
 from scripts.release import MAX_UPLOAD, PRODUCTION, TEST, index_files, missing_files
+from wheel_recipes.platforms import index_platform
 
 INDEXES = {"testpypi": TEST, "pypi": PRODUCTION}
 DELAYS = (0, 2, 4, 8, 16, 30)
@@ -25,7 +26,7 @@ def filenames(project: str, version: str, targets: str) -> set[str]:
         or project == "wheel-recipes"
         or not re.fullmatch(r"[0-9]+(\.[0-9]+){1,3}(\.post[0-9]+)?", version)
         or len(tags) != len(set(tags))
-        or any(not re.fullmatch(r"(?!linux_)[a-z0-9_]+", tag) for tag in tags)
+        or any(not index_platform(tag) for tag in tags)
     ):
         raise ValueError("Invalid catalog release plan")
     return {f"{project.replace('-', '_')}-{version}-py3-none-{tag}.whl" for tag in tags}

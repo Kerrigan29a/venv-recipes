@@ -36,4 +36,6 @@ For a transient failure or partial upload, **re-run all jobs on the original rel
 
 ## Local targets
 
-Generic Linux SDK tags such as `linux_x86_64` and `linux_aarch64` fall outside [Warehouse's supported platform tags](https://github.com/pypi/warehouse/blob/main/warehouse/utils/wheel.py). Retain them for local builds until compatible Linux baselines are established. Set `local_only=True` when redistribution or the [default file size limit](https://docs.pypi.org/project-management/storage-limits/) prevents upload. The planner reports skipped targets. A release tag without any eligible target fails.
+The [platform policy](../wheel_recipes/platforms.py) applies the same allowlist during planning and inspection. [Warehouse](https://github.com/pypi/warehouse/blob/main/warehouse/utils/wheel.py) accepts `linux_armv6l` and `linux_armv7l` alongside supported manylinux and musllinux tags. Generic tags such as `linux_x86_64` stay local. Establish a compatible baseline before claiming [manylinux support](https://peps.python.org/pep-0600/). [Archive selectors and host-specific builds](recipes.md#upstream-archives) stay outside the release plan.
+
+Set `local_only=True` when redistribution or the [default file size limit](https://docs.pypi.org/project-management/storage-limits/) prevents upload. The planner reports skipped wheel targets. A release tag without any eligible target fails.

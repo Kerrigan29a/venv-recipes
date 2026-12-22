@@ -1,8 +1,12 @@
 # rclone · local-rclone
 
-Unofficial redistribution of rclone 1.76.1 for macOS, Linux and Windows on Intel and ARM64. A normal pip or uv installation skips upstream verification.
+Unofficial redistribution of rclone 1.76.1. A normal pip or uv installation skips upstream verification.
 
-The [official GitHub release](https://github.com/rclone/rclone/releases/tag/v1.76.1) mirrors the six ZIPs and OpenPGP-signed SHA256SUMS at the [versioned download site](https://downloads.rclone.org/v1.76.1/). The wheel includes the MIT license section from README.txt. Both Mac binaries declare macOS 26. The provisional Intel minimum reflects a successful test on macOS 15.7.4. Validate your own target before distribution.
+The [official GitHub release](https://github.com/rclone/rclone/releases/tag/v1.76.1) provides 29 ZIPs and OpenPGP-signed SHA256SUMS also available at the [versioned download site](https://downloads.rclone.org/v1.76.1/). The wheel includes the MIT license section from README.txt. Both Mac binaries declare macOS 26. The provisional Intel minimum reflects a successful test on macOS 15.7.4. Validate your own target before distribution.
+
+The fixed wheels cover macOS on x86-64 and ARM64, Windows on x86, x86-64 and ARM64, and Linux on x86, x86-64, ARMv5, ARMv6, ARMv7 and ARM64. The ARMv5 wheel is local only.
+
+The other 18 archives cover AIX, FreeBSD, NetBSD, OpenBSD, Solaris, Plan 9 and Linux MIPS in both byte orders. Use `python -m wheel_recipes targets recipes/rclone` to list selectors. The [archive guide](https://github.com/Kerrigan29a/wheel-recipes/blob/main/docs/recipes.md#upstream-archives) explains how to fetch a verified download or build a local wheel on a matching host.
 
 ## Build and install
 

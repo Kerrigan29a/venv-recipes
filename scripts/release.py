@@ -12,8 +12,9 @@ from pathlib import Path
 from wheel_recipes import SDK, Package, filename
 from wheel_recipes.build import build
 from wheel_recipes.loader import load
-from wheel_recipes.sdk import MAX_INPUT, copy_hash, wheel_parts
-from wheel_recipes.sources import MAX_ARCHIVE, MAX_EVIDENCE, MIB, bounded, fetch
+from wheel_recipes.platforms import index_platform
+from wheel_recipes.sdk import wheel_parts
+from wheel_recipes.sources import MIB, bounded, download
 from wheel_recipes.verify import verify
 
 MAIN = "refs/heads/main"
@@ -89,27 +90,11 @@ def platforms(package: Package) -> list[str]:
         print(f"::notice::{package.name} is marked for local builds only")
         return []
     for tag in package.targets:
-        if tag.startswith("linux_"):
-            print(f"::notice::{package.name} {tag} is a local Linux target")
-        else:
+        if index_platform(tag):
             tags.append(tag)
+        else:
+            print(f"::notice::{package.name} {tag} is a local wheel target")
     return tags
-
-
-def download(package: Package, tags: list[str], directory: Path) -> None:
-    """Keep the original archives for reconstruction. build() checks every pin."""
-    for pin in (package.checksums, package.signature):
-        if pin:
-            (directory / filename(pin.url)).write_bytes(fetch(pin, None, MAX_EVIDENCE))
-    for tag in tags:
-        target = package.targets[tag]
-        limit = MAX_INPUT if isinstance(target, SDK) else MAX_ARCHIVE
-        path = directory / filename(target.url)
-        with urllib.request.urlopen(target.url, timeout=120) as response:
-            if not response.url.startswith("https://"):
-                raise ValueError("Expected an HTTPS response")
-            with path.open("xb") as file:
-                copy_hash(response, file, limit)
 
 
 def build_verified(

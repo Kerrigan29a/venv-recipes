@@ -2,15 +2,18 @@
 
 import hashlib
 import io
+import os
 import re
 import stat
 import tarfile
+import tempfile
 import urllib.request
 import zipfile
+from collections.abc import Sequence
 from pathlib import Path
 from typing import IO, Protocol
 
-from . import Asset, LicenseSection, Pin, filename
+from . import SDK, Asset, LicenseSection, Package, Pin, filename
 from .archives import tar_reader
 
 
@@ -20,10 +23,24 @@ class Reader(Protocol):
 
 MIB = 1024 * 1024
 MAX_ARCHIVE = 100 * MIB
+MAX_SDK = 1024 * MIB
 MAX_WHEEL = 100 * MIB
 MAX_EVIDENCE = MIB
 MAX_LICENSE_DOCUMENT = 4 * MIB
 MAX_UNPACKED = 256 * MIB
+
+
+def copy_hash(source: Reader, dest: IO[bytes] | None, limit: int) -> tuple[bytes, int]:
+    sha = hashlib.sha256()
+    size = 0
+    for data in iter(lambda: source.read(MIB), b""):
+        size += len(data)
+        if size > limit:
+            raise ValueError("File size limit exceeded")
+        sha.update(data)
+        if dest is not None:
+            dest.write(data)
+    return sha.digest(), size
 
 
 def digest(data: bytes) -> str:
@@ -47,17 +64,26 @@ def local(path: Path, limit: int) -> bytes:
         return bounded(stream, limit)
 
 
-def fetch(pin: Pin, directory: Path | None, limit: int) -> bytes:
+def copy_pinned(pin: Pin, directory: Path | None, dest: IO[bytes], limit: int) -> None:
+    """Write to a private file. The caller must discard it on verification failure."""
     name = filename(pin.url)
     if directory is not None:
-        data = local(directory / name, limit)
+        with (directory / name).open("rb") as stream:
+            sha, _ = copy_hash(stream, dest, limit)
     else:
-        with urllib.request.urlopen(pin.url, timeout=60) as response:
+        timeout = 120 if limit > MAX_ARCHIVE else 60
+        with urllib.request.urlopen(pin.url, timeout=timeout) as response:
             if not response.url.startswith("https://"):
                 raise ValueError("Expected an HTTPS response")
-            data = bounded(response, limit)
-    check(data, pin.sha256, name)
-    return data
+            sha, _ = copy_hash(response, dest, limit)
+    if sha.hex() != pin.sha256:
+        raise ValueError(f"SHA-256 mismatch: {name}")
+
+
+def fetch(pin: Pin, directory: Path | None, limit: int) -> bytes:
+    with io.BytesIO() as data:
+        copy_pinned(pin, directory, data, limit)
+        return data.getvalue()
 
 
 def lookup(checksums: bytes, name: str) -> str:
@@ -72,7 +98,7 @@ def lookup(checksums: bytes, name: str) -> str:
     return matches[0]
 
 
-def archive_pin(asset: Asset, checksums: bytes | None) -> Pin:
+def archive_pin(asset: Asset | SDK, checksums: bytes | None) -> Pin:
     if checksums is None:
         if asset.sha256 is None:
             raise ValueError("Missing archive SHA-256")
@@ -81,6 +107,47 @@ def archive_pin(asset: Asset, checksums: bytes | None) -> Pin:
     if asset.sha256 is not None and declared != asset.sha256:
         raise ValueError("Recipe and checksum list disagree")
     return Pin(asset.url, declared)
+
+
+def download(
+    package: Package,
+    selectors: Sequence[str],
+    output: Path,
+    directory: Path | None = None,
+) -> list[tuple[Path, str]]:
+    """Verify whole archives and any pinned evidence before exposing their bytes."""
+    assets = {**package.targets, **package.archives}
+    if not selectors or any(key not in assets for key in selectors):
+        raise ValueError(f"Choose from: {', '.join(assets)}")
+    evidence = [pin for pin in (package.checksums, package.signature) if pin]
+    chosen = [assets[key] for key in selectors]
+    names = [filename(source.url) for source in [*evidence, *chosen]]
+    if len(set(map(str.casefold, names))) != len(names):
+        raise ValueError("Conflicting download filenames")
+    output.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        if (output / name).exists():
+            raise FileExistsError(f"File already exists: {output / name}")
+    files = []
+    with tempfile.TemporaryDirectory(dir=output) as temp:
+        sums = None
+        for pin in evidence:
+            data = fetch(pin, directory, MAX_EVIDENCE)
+            if pin == package.checksums:
+                sums = data
+            path = Path(temp) / filename(pin.url)
+            path.write_bytes(data)
+            files.append((output / path.name, pin.sha256))
+        for asset in chosen:
+            pin = archive_pin(asset, sums)
+            limit = MAX_SDK if isinstance(asset, SDK) else MAX_ARCHIVE
+            path = Path(temp) / filename(pin.url)
+            with path.open("xb") as file:
+                copy_pinned(pin, directory, file, limit)
+            files.append((output / path.name, pin.sha256))
+        for dest, _ in files:
+            os.link(Path(temp) / dest.name, dest)
+    return files
 
 
 def tar_member(tar: tarfile.TarFile, entry: tarfile.TarInfo) -> IO[bytes]:

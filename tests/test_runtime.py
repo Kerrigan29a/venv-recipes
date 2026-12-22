@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from wheel_recipes import Asset, Package, Runtime
-from wheel_recipes._runtime import Launcher, state_path
+from wheel_recipes._runtime import Launcher, make_writable, state_path
 from wheel_recipes.runtime import runtime_files
 
 POLICY = Runtime(
@@ -79,6 +79,34 @@ class RuntimeTests(unittest.TestCase):
             self.launcher.environment(self.root)
         self.clean("--all", "--apply")
         self.assertTrue(marker.exists())
+
+    def test_writable_cache_skips_redirects_and_shared_files(self) -> None:
+        cache = self.root / "cache"
+        cache.mkdir(parents=True)
+        outside = self.prefix.parent / "other"
+        outside.mkdir()
+        marker = outside / "original"
+        marker.touch()
+        marker.chmod(0o400)
+        shared = cache / "shared"
+        os.link(marker, shared)
+        link = cache / "link"
+        link.symlink_to(outside, target_is_directory=True)
+        private = cache / "private"
+        private.touch()
+        private.chmod(0o400)
+        branches = ["child"]
+        # Simulate a Windows walk that enters a junction despite followlinks=False.
+        with patch("wheel_recipes._runtime.os") as system:
+            system.name = "nt"
+            system.walk.return_value = [
+                (str(cache), ["link"], ["private", "shared"]),
+                (str(link), branches, ["original"]),
+            ]
+            make_writable(cache)
+        self.assertEqual(branches, [])
+        self.assertEqual(marker.stat().st_mode & 0o200, 0)
+        self.assertTrue(private.stat().st_mode & 0o200)
 
     def test_reject_unsafe_settings(self) -> None:
         for path in (

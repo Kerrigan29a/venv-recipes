@@ -2,7 +2,7 @@
 
 Wheel Recipes automates the packaging of precompiled command-line tools and SDKs for PyPI. Each recipe pins an upstream release, its official downloads and their checksums. From that recipe, Wheel Recipes builds one Python package with a wheel for each supported platform.
 
-**[Browse the recipe catalog](recipes/README.md)** for package names, supported platforms and tool-specific instructions. Some targets are available only as local builds.
+**[Browse the recipe catalog](recipes/README.md)** for package names, supported platforms and tool-specific instructions. Where PyPI cannot host a wheel, you can [fetch a verified upstream archive or build locally](docs/recipes.md#upstream-archives).
 
 ## One virtual environment per project
 

@@ -8,6 +8,7 @@ from pathlib import Path
 from wheel_recipes import Asset
 from wheel_recipes.build import build
 from wheel_recipes.loader import load
+from wheel_recipes.platforms import is_windows
 from wheel_recipes.sources import MIB, digest
 from wheel_recipes.verify import verify
 
@@ -20,14 +21,15 @@ class ReleaseLayoutTests(unittest.TestCase):
 
     def test_rclone_release_layout(self) -> None:
         recipe = load(Path(__file__).parent)
-        self.assertEqual(len(recipe.targets), 6)
+        self.assertEqual(len(recipe.targets), 11)
+        self.assertEqual(len(recipe.archives), 18)
         self.assertEqual(recipe.name, "local-rclone")
         assert recipe.checksums is not None
         self.assertTrue(recipe.checksums.url.endswith("/SHA256SUMS"))
         for tag, asset in recipe.targets.items():
             assert isinstance(asset, Asset)
             root = asset.url.rsplit("/", 1)[1].removesuffix(".zip")
-            windows = tag.startswith("win_")
+            windows = is_windows(tag)
             command = "rclone.exe" if windows else "rclone"
             self.assertEqual(asset.binary, f"{root}/{command}")
             self.assertEqual(asset.license_file, f"{root}/README.txt")

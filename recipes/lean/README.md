@@ -1,8 +1,10 @@
 # Lean 4 and Lake · local-lean
 
-Unofficial redistribution of Lean 4 and Lake 4.37.1 for macOS and Linux on Intel and ARM64. A normal pip or uv installation skips upstream verification.
+Unofficial redistribution of Lean 4 and Lake 4.37.1 for macOS and Linux on x86-64 and ARM64, and Windows on x86-64. A normal pip or uv installation skips upstream verification.
 
 The [Lean release](https://github.com/leanprover/lean4/releases/tag/v4.37.1) includes lean, lake, leanc, leanchecker and leanmake. The launcher uses the packaged SDK regardless of the project’s lean-toolchain file. Confirm compatibility first. The SDK wheels are about 1 GB, well above the default PyPI upload limit. This recipe is local only. Allow several GB of temporary storage for building, verification and installation. The macOS minimum is provisional.
+
+On Windows the SDK exposes `lean`, `lake`, `leanc` and `leanchecker` as console commands. Use `--platform win_amd64`, the official `lean-4.37.1-windows.tar.zst` and `--sdk lean,lake,leanc,leanchecker` for verification. The upstream `leanmake` shell script stays inside the SDK. It requires a Unix shell.
 
 ## Build and install
 
@@ -20,7 +22,7 @@ The runtime digest below covers the distribution name, launcher settings and any
 ```bash
 python3.14 -m wheel_recipes verify "$wheel" \
   --archive inputs/lean-4.37.1-darwin.tar.zst \
-  --runtime-sha256 da48268044a46d124942f984a0d94959896c534ce97b3a7b7a6be8390ae7a213 \
+  --runtime-sha256 efe9c62ec1a857e6abf806e633d7adcf84c2badb75ab8b5a73ff68c59e82d3da \
   --readme recipes/lean/README.md \
   --sdk lean,lake,leanc,leanchecker,leanmake --sha256 ec5de78c1ee5749b68de230e7181211d99ab79517b674d63f05ddeee94682b27 \
   --requirements dist/new/lean-verified.txt

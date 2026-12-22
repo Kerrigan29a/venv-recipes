@@ -11,7 +11,9 @@ base = f"https://github.com/leanprover/lean4/releases/download/v{version}"
 
 def lean(platform: str, sha256: str) -> SDK:
     root = f"lean-{version}-{platform}"
-    commands = ("lean", "lake", "leanc", "leanchecker", "leanmake")
+    commands: tuple[str, ...] = ("lean", "lake", "leanc", "leanchecker")
+    if platform != "windows":
+        commands += ("leanmake",)
     return SDK(f"{base}/{root}.tar.zst", root, commands, sha256)
 
 
@@ -44,6 +46,10 @@ recipe = Package(
         "linux_aarch64": lean(
             "linux_aarch64",
             "58a922df91f3ffb084639f0cacc2cf370716c520a41d26c2a4da7e22fc31078f",
+        ),
+        "win_amd64": lean(
+            "windows",
+            "a1e619c20898254ca487566410ff56fcaf896c8ce7e93a6dcd73119dcd66bdc1",
         ),
     },
 )

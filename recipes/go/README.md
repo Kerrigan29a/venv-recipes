@@ -1,8 +1,12 @@
 # Go · local-go
 
-Unofficial redistribution of Go 1.27.5 for macOS and Linux on Intel and ARM64. A normal pip or uv installation skips upstream verification.
+Unofficial redistribution of Go 1.27.5. A normal pip or uv installation skips upstream verification.
 
-The [Go distribution](https://go.dev/dl/#go1.27.5) includes go, gofmt, the standard library and build tools. Check the [minimum OS requirements](https://go.dev/wiki/MinimumRequirements). Generic Linux wheel tags are for local use. Only the macOS targets are currently eligible for PyPI.
+The [Go distribution](https://go.dev/dl/#go1.27.5) includes go, gofmt, the standard library and build tools. Check the [minimum OS requirements](https://go.dev/wiki/MinimumRequirements).
+
+The recipe covers all 39 toolchain archives. The fixed wheels cover macOS on x86-64 and ARM64, Windows on x86, x86-64 and ARM64, and Linux on x86, x86-64, ARMv6, ARM64, ppc64, ppc64le, RISC-V 64, s390x and LoongArch64. The LoongArch64 wheel is local only. The Linux launchers and compiler tools are statically linked. Cgo still needs suitable system libraries and a C compiler.
+
+The 25 additional downloads cover AIX, DragonFly BSD, FreeBSD, NetBSD, OpenBSD, illumos, Solaris, Plan 9 and Linux MIPS in both byte orders. Use `python -m wheel_recipes targets recipes/go` to list selectors. The [archive guide](https://github.com/Kerrigan29a/wheel-recipes/blob/main/docs/recipes.md#upstream-archives) explains how to fetch a verified download or build a local wheel on a matching host.
 
 ## Build and install
 

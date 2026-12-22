@@ -4,8 +4,9 @@ import tempfile
 import unittest
 from contextlib import chdir
 from pathlib import Path
+from unittest.mock import patch
 
-from recipes.lean.plugin import clean_project, ledger, run
+from recipes.lean.plugin import clean_project, lake_entries, ledger, run
 from wheel_recipes import SDK
 from wheel_recipes.loader import load
 
@@ -20,12 +21,12 @@ class PluginTests(unittest.TestCase):
     def test_entry_points(self) -> None:
         recipe = load(Path(__file__).parent)
         self.assertTrue(recipe.local_only)
-        self.assertEqual(len(recipe.targets), 4)
-        for target in recipe.targets.values():
+        self.assertEqual(len(recipe.targets), 5)
+        for tag, target in recipe.targets.items():
             assert isinstance(target, SDK)
-            self.assertEqual(
-                target.commands, ("lean", "lake", "leanc", "leanchecker", "leanmake")
-            )
+            common = ("lean", "lake", "leanc", "leanchecker")
+            expected = common if tag == "win_amd64" else (*common, "leanmake")
+            self.assertEqual(target.commands, expected)
         self.assertIsNone(run("lean", [], {}, self.prefix))
 
     def test_record_only_new_unchanged_lake_files_in_this_project(self) -> None:
@@ -44,7 +45,7 @@ class PluginTests(unittest.TestCase):
             "from pathlib import Path; Path('.lake/build/new').touch(); Path('.lake/build/edit').touch()",
         ]
         with chdir(project):
-            self.assertEqual(run("lake", args, {}, root), 0)
+            self.assertEqual(run("lake.exe", args, {}, root), 0)
         changed = build / "edit"
         changed.write_text("updated")
         journal = ledger(root, project)
@@ -74,3 +75,22 @@ class PluginTests(unittest.TestCase):
             self.assertEqual(run("lake", args, {}, root), 0)
         clean_project(root, project, True)
         self.assertFalse((project / ".lake").exists())
+
+    def test_walk_cannot_record_a_redirected_directory(self) -> None:
+        project = self.prefix.parent / "project"
+        build = project / ".lake/build"
+        build.mkdir(parents=True)
+        link = build / "redirect"
+        link.symlink_to(self.prefix, target_is_directory=True)
+        (self.prefix / "unrelated").touch()
+        branches = ["child"]
+        with patch(
+            "recipes.lean.plugin.os.walk",
+            return_value=[
+                (str(build), ["redirect"], []),
+                (str(link), branches, ["unrelated"]),
+            ],
+        ):
+            entries = lake_entries(project)
+        self.assertEqual(branches, [])
+        self.assertEqual(set(entries), {".lake", str(build.relative_to(project))})

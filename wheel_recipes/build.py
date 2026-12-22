@@ -7,11 +7,12 @@ import io
 import json
 import zipfile
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from . import SDK, Asset, Package, filename
 from .archives import tar_reader
+from .platforms import native_tag
 from .runtime import description, runtime_files
 from .sdk import build_sdk
 from .sources import (
@@ -141,9 +142,21 @@ def render(
     return f"{stem}-{tag}.whl", output.getvalue()
 
 
+def native_package(package: Package, selector: str) -> Package:
+    """Bind one upstream archive to the running interpreter's local platform."""
+    if selector not in package.archives:
+        raise ValueError(f"Unknown archive selector: {selector}")
+    tag = native_tag(selector)
+    return replace(
+        package, targets={tag: package.archives[selector]}, archives={}, local_only=True
+    )
+
+
 def build(
     package: Package, platforms: Sequence[str], directory: Path | None, output: Path
 ) -> Iterator[tuple[Path, str]]:
+    if any(tag in package.archives for tag in platforms):
+        raise ValueError("Use fetch --platform or build --native for an archive")
     if not platforms or any(tag not in package.targets for tag in platforms):
         raise ValueError(f"Choose from: {', '.join(package.targets)}")
     # Check only the requested targets before fetching any large release files.
