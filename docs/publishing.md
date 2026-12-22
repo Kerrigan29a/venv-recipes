@@ -39,9 +39,9 @@ git tag -a rclone-v1.76.1.post1 -m "Release local-rclone 1.76.1.post1"
 git push origin refs/tags/rclone-v1.76.1.post1
 ```
 
-The [preparation script](../scripts/release.py) verifies downloads against the recipe pins, reconstructs all eligible wheels and checks [index release digests](https://docs.pypi.org/api/json/). It runs without a publishing identity. A failed preparation stops the batch. Existing files must match exactly. A retry sends only missing files. Unexpected files, digest conflicts and yanked files stop promotion. Re-run all jobs for a partial upload. Do not move a tag or reuse a filename for new bytes.
+The [preparation script](../scripts/release.py) verifies downloads against the recipe pins, reconstructs all eligible wheels and checks [index release digests](https://docs.pypi.org/api/json/). It runs without a publishing identity. A failed build blocks that recipe. Other projects run on separate workers and can proceed. Existing files must match exactly. A retry sends only missing files. Unexpected files, digest conflicts and yanked files stop promotion. Re-run all jobs for a partial upload. Do not move a tag or reuse a filename for new bytes.
 
-Only the upload job can request an OIDC token. It retrieves the verified artifact by ID and passes only the selected project's directory to the [PyPA publisher](https://github.com/pypa/gh-action-pypi-publish) with attestations. Jobs use separate runners. An [attestation](https://docs.pypi.org/attestations/security-model/) identifies a publisher. Users can also [verify upstream bytes](security.md). A compromised authorized workflow or a malicious upstream release remains a risk.
+Only the upload job can request an OIDC token. It retrieves one verified project artifact by ID and passes its wheels to the [PyPA publisher](https://github.com/pypa/gh-action-pypi-publish) with attestations. Jobs use separate runners. An [attestation](https://docs.pypi.org/attestations/security-model/) identifies a publisher. Users can also [verify upstream bytes](security.md). A compromised authorized workflow or a malicious upstream release remains a risk.
 
 ## Local targets
 

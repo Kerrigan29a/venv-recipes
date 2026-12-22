@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import json
 import os
@@ -84,14 +85,24 @@ def environment(root: Path, profile: str) -> dict[str, str]:
     return env
 
 
-def lake_files(project: Path) -> dict[str, list[int]]:
+def lake_entries(project: Path) -> dict[str, list[int]]:
     """Only inspect generated build and configuration trees in this project."""
     files: dict[str, list[int]] = {}
+    lake = project / ".lake"
+    if not lake.is_dir() or lake.resolve() != lake:
+        return files
+    # Directory timestamps change with each child. Only remove empty directories
+    # that still have their original identity.
+    info = lake.stat()
+    files[".lake"] = [info.st_dev, info.st_ino]
     for folder in ("build", "config"):
         base = project / ".lake" / folder
         if not base.is_dir() or base.resolve() != base:
             continue
         for parent, _, names in os.walk(base, followlinks=False):
+            directory = Path(parent)
+            info = directory.lstat()
+            files[str(directory.relative_to(project))] = [info.st_dev, info.st_ino]
             for name in names:
                 path = Path(parent) / name
                 info = path.lstat()
@@ -126,9 +137,9 @@ def run_lake(args: list[str], env: dict[str, str], root: Path) -> int:
     project = Path.cwd()
     path = ledger(root, project)
     known = read_ledger(path)
-    before = lake_files(project)
+    before = lake_entries(project)
     result = subprocess.run(args, env=env)
-    after = lake_files(project)
+    after = lake_entries(project)
     # Keep an existing file only if our previous observation still matched it.
     owned = {
         name: stamp
@@ -163,16 +174,27 @@ def clean_project(root: Path, project: Path, apply: bool) -> None:
     path = ledger(root, project)
     known = read_ledger(path)
     # Derive paths from a fresh scan. Never use a filename supplied by the ledger.
-    for name, stamp in lake_files(project).items():
+    entries = lake_entries(project)
+    for name, stamp in reversed(entries.items()):
         if name not in known:
             continue
         target = project / name
         if stamp != known[name]:
             print(f"Keeping changed file {target}")
             continue
-        print(target)
-        if apply:
+        if len(stamp) == 2:
+            if not apply:
+                print(f"If empty after cleanup: {target}")
+                continue
+            try:
+                target.rmdir()
+            except OSError as error:
+                if error.errno not in (errno.ENOTEMPTY, errno.EEXIST):
+                    raise
+                continue
+        elif apply:
             target.unlink()
+        print(target)
     if apply:
         path.unlink(missing_ok=True)
 

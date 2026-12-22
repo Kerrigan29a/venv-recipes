@@ -92,7 +92,7 @@ The requirements file records an absolute local URL and the SHA-256 of the entir
 |---|---|
 | Upstream tar.gz | `5374966c7c7199ea879fcaa525ddc6d447a098d3d35496e430a9a1ef38d30485` |
 | Original executable | `e0ddf196505545d8e3f8e8f84e9dfbce34dcb100731009993b2eb22a904dd0db` |
-| Generated wheel | `41a1882c2eadc06457dde34452eccfce5920035d7504374b9ce7c1ed7db524f8` |
+| Generated wheel | `12b4fb899ac10adb1802a7482656695b66314b93bc0654418de5a4b13f6581b7` |
 
 The [producer's list](https://github.com/charmbracelet/gum/releases/download/v2.0.2/checksums.txt) covers the first digest. The generator authenticates input bytes against the recipe pins, reads the two regular files and embeds `.dist-info/upstream.json`. Where available it also includes `upstream.sha256` and `upstream.sigstore.json`. The signed verification mode authenticates the signer of the list.
 

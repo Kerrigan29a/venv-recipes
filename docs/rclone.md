@@ -37,7 +37,7 @@ python3 -B -m wheel_recipes build recipes/rclone.py \
   --platform macosx_15_0_x86_64 --out-dir dist/new
 ```
 
-For offline builds, pass `--from-dir DIR` with the original `SHA256SUMS` and matching ZIP files. The builder checks the pinned digest of the complete checksum list before using its entries.
+The recipe fetches the [official GitHub release](https://github.com/rclone/rclone/releases/tag/v1.76.1). Its six ZIP files and signed checksum list match the versioned download site. For offline builds, pass `--from-dir DIR` with the original `SHA256SUMS` and matching ZIP files. The builder checks the pinned digest of the complete checksum list before using its entries.
 
 ## Optional verification
 

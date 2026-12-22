@@ -1,4 +1,7 @@
-"""GitHub CLI, including the flat layout of the Windows archive."""
+"""GitHub CLI, including the flat layout of the Windows archive.
+
+The runtime redirects GitHub CLI state and leaves the system keychain alone.
+"""
 
 from wheel_recipes import Asset, Package, Pin
 

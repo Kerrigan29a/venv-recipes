@@ -122,6 +122,21 @@ class RuntimeTests(unittest.TestCase):
         self.assertTrue(outside.exists())
         self.assertTrue((build / "link").is_symlink())
 
+    def test_only_new_empty_lake_directories_are_removed(self) -> None:
+        root = state_path(self.prefix, "local-lean")
+        env = environment(root, "lean")
+        project = self.prefix.parent / "project"
+        project.mkdir()
+        args = [
+            sys.executable,
+            "-c",
+            "from pathlib import Path; Path('.lake/config/sub').mkdir(parents=True)",
+        ]
+        with chdir(project):
+            self.assertEqual(run_lake(args, env, root), 0)
+        self.clean("lean", "--project", str(project), "--apply")
+        self.assertFalse((project / ".lake").exists())
+
     def test_script_boundary(self) -> None:
         tag = "win_amd64"
         asset = Asset("https://example.org/demo.zip", "gh.exe", "LICENSE", "0" * 64)

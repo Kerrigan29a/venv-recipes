@@ -1,4 +1,7 @@
-"""Gum from Charm. Reviewed release, independent of the unrelated 'gum' on PyPI."""
+"""Gum from Charm. Reviewed release, independent of the unrelated 'gum' on PyPI.
+
+The runtime puts external editor drafts in the environment.
+"""
 
 from wheel_recipes import Asset, Package, Pin
 

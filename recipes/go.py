@@ -1,4 +1,7 @@
-"""Go toolchain. Pins from https://go.dev/dl/?mode=json&include=all."""
+"""Go toolchain. Pins from https://go.dev/dl/?mode=json&include=all.
+
+The runtime keeps build, module and telemetry files in the environment.
+"""
 
 from wheel_recipes import SDK, Package
 

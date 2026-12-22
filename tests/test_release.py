@@ -85,6 +85,16 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             release.changed_recipes(release.ZERO, TAG)
 
+    def test_plan_rejects_duplicate_projects(self) -> None:
+        self.assertEqual(
+            release.plan(release.ZERO, MAIN),
+            [{"recipe": "demo", "project": "local-demo"}],
+        )
+        Path("recipes/duplicate.py").write_text(DEMO.read_text())
+        self.commit()
+        with self.assertRaisesRegex(ValueError, "Multiple recipes"):
+            release.plan(release.ZERO, MAIN)
+
     def test_prepare_and_promote(self) -> None:
         with (
             patch(
@@ -96,31 +106,31 @@ class ReleaseTests(unittest.TestCase):
             patch.object(release, "published") as index,
         ):
             self.assertEqual(
-                release.prepare(release.ZERO, MAIN, set(), Path("preview")), []
+                release.prepare(self.package, MAIN, set(), Path("preview")), "preview"
             )
             index.assert_not_called()
             index.return_value = {}
             self.assertEqual(
-                release.prepare(release.ZERO, MAIN, {"local-demo"}, Path("test")),
-                ["local-demo"],
+                release.prepare(self.package, MAIN, {"local-demo"}, Path("test")),
+                "publish",
             )
-            (wheel,) = Path("test/local-demo").glob("*.whl")
+            (wheel,) = Path("test").glob("*.whl")
             self.assertEqual(
                 wheel.name, "local_demo-1.2.3.post1-py3-none-macosx_13_0_x86_64.whl"
             )
             tested = {wheel.name: digest(wheel.read_bytes())}
             index.side_effect = [tested, {}]
             self.assertEqual(
-                release.prepare(release.ZERO, TAG, set(), Path("prod")), ["local-demo"]
+                release.prepare(self.package, TAG, set(), Path("prod")), "publish"
             )
             self.assertEqual(
-                wheel.read_bytes(), (Path("prod/local-demo") / wheel.name).read_bytes()
+                wheel.read_bytes(), (Path("prod") / wheel.name).read_bytes()
             )
             with (
                 patch.object(release, "MAX_UPLOAD", 1),
                 self.assertRaisesRegex(ValueError, "limit"),
             ):
-                release.prepare(release.ZERO, MAIN, set(), Path("large"))
+                release.prepare(self.package, MAIN, set(), Path("large"))
 
     def test_retry_and_conflicts(self) -> None:
         files = {"first.whl": "a", "second.whl": "b"}

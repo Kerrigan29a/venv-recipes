@@ -39,7 +39,7 @@ On Windows use `.venv\Scripts\local-gh-clean.exe`, for example. The cleaner look
 
 ### Lake project files
 
-The launcher compares regular files under `.lake/build` and `.lake/config` before and after the `lake` subprocess. It records relative names, device and inode numbers, size, and change and modification times. An inventory is specific to the environment and absolute working directory. Cleanup scans those same subtrees again, ignores symbolic links and skips changed files. It leaves directories, manifests, pre-existing files, checkouts, custom paths and outputs from other working directories alone.
+The launcher compares regular files under `.lake/build` and `.lake/config` before and after the `lake` subprocess. It records relative names, device and inode numbers, size, and change and modification times. An inventory is specific to the environment and absolute working directory. Cleanup scans those same subtrees again, ignores symbolic links and skips changed files. It removes newly created directories only if they are empty and still have their recorded identity. It leaves existing directories, manifests, pre-existing files, checkouts, custom paths and outputs from other working directories alone.
 
 This is best-effort attribution. Concurrent writes can be misclassified. A killed launcher can miss files. Use a disposable project directory for experiments with untrusted builds. A cleaner cannot undo arbitrary program execution or safely infer ownership of shared files in a home directory.
 

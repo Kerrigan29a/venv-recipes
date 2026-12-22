@@ -1,4 +1,7 @@
-"""Lean 4 and Lake. Pins from the leanprover/lean4 release asset digests."""
+"""Lean 4 and Lake. Pins from the leanprover/lean4 release asset digests.
+
+The runtime records new Lake outputs for optional project cleanup.
+"""
 
 from wheel_recipes import SDK, Package
 

@@ -170,50 +170,62 @@ def pending(package: Package, files: dict[str, str], production: bool) -> set[st
     return files.keys() - existing.keys()
 
 
-def prepare(before: str, ref: str, enabled: set[str], output: Path) -> list[str]:
-    production = ref != MAIN
+def plan(before: str, ref: str) -> list[dict[str, str]]:
     projects = []
     seen = set()
-    output.mkdir()
     for path in changed_recipes(before, ref):
         package = load_recipe(path, ref)
         if package.name in seen:
             raise ValueError(f"Multiple recipes for {package.name}")
         seen.add(package.name)
-        tags = platforms(package)
-        if not tags:
-            if production:
-                raise ValueError(f"No publishable targets for {package.name}")
-            continue
-        wheels = output / package.name
-        with tempfile.TemporaryDirectory() as temp:
-            download(package, tags, Path(temp))
-            files = build_verified(package, tags, Path(temp), wheels)
-        if not production and package.name not in enabled:
-            print(
-                f"::notice::{package.name} verified. Enable it in TESTPYPI_PROJECTS to upload."
-            )
-            continue
-        missing = pending(package, files, production)
-        for name in files.keys() - missing:
-            (wheels / name).unlink()
-        if missing:
-            projects.append(package.name)
-        else:
-            print(f"::notice::{package.name} {package.wheel_version} already matches")
+        if platforms(package):
+            projects.append({"recipe": path.stem, "project": package.name})
+        elif ref != MAIN:
+            raise ValueError(f"No publishable targets for {package.name}")
     return projects
+
+
+def prepare(package: Package, ref: str, enabled: set[str], output: Path) -> str:
+    tags = platforms(package)
+    with tempfile.TemporaryDirectory() as temp:
+        download(package, tags, Path(temp))
+        files = build_verified(package, tags, Path(temp), output)
+    if ref == MAIN and package.name not in enabled:
+        print(
+            f"::notice::{package.name} verified. Enable it in TESTPYPI_PROJECTS to upload."
+        )
+        return "preview"
+    missing = pending(package, files, ref != MAIN)
+    for name in files.keys() - missing:
+        (output / name).unlink()
+    if not missing:
+        print(f"::notice::{package.name} {package.wheel_version} already matches")
+        return "unchanged"
+    return "publish"
 
 
 def main() -> None:
     env = os.environ
-    projects = prepare(
-        env["PUSH_BEFORE"],
-        env["GITHUB_REF"],
-        {name.strip() for name in env.get("TESTPYPI_PROJECTS", "").split(",")},
-        Path(env["RUNNER_TEMP"]) / "release",
-    )
+    ref = env["GITHUB_REF"]
+    if "PUSH_BEFORE" in env:
+        projects = plan(env["PUSH_BEFORE"], ref)
+        result = f"projects={json.dumps(projects)}"
+    else:
+        recipe = env["RECIPE"]
+        if not re.fullmatch(RECIPE, recipe):
+            raise ValueError("Invalid recipe filename")
+        package = load_recipe(Path("recipes") / f"{recipe}.py", ref)
+        if package.name != env["PROJECT"]:
+            raise ValueError("Changed project name after planning")
+        kind = prepare(
+            package,
+            ref,
+            {name.strip() for name in env.get("TESTPYPI_PROJECTS", "").split(",")},
+            Path(env["RUNNER_TEMP"]) / "release",
+        )
+        result = f"kind={kind}"
     with Path(env["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as out:
-        print(f"projects={json.dumps(projects)}", file=out)
+        print(result, file=out)
 
 
 if __name__ == "__main__":

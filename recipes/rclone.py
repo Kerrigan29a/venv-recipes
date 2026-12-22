@@ -3,7 +3,7 @@
 from wheel_recipes import Asset, LicenseSection, Package, Pin
 
 version = "1.76.1"
-base = f"https://downloads.rclone.org/v{version}"
+base = f"https://github.com/rclone/rclone/releases/download/v{version}"
 
 
 def rclone(target: str) -> Asset:
