@@ -1,4 +1,4 @@
-"""Deterministic stored ZIPs for command and manager wheels."""
+"""Deterministic stored ZIPs for universal manager wheels."""
 
 import base64
 import csv
@@ -7,7 +7,17 @@ import io
 import zipfile
 from collections.abc import Mapping
 
-from .sources import MAX_WHEEL
+from ._sdk_tree import MIB
+
+MAX_WHEEL = 4 * MIB
+
+
+def digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def wheel_name(project: str, version: str) -> str:
+    return f"{project.replace('-', '_')}-{version}-py3-none-any.whl"
 
 
 def record(files: Mapping[str, bytes], path: str) -> bytes:
@@ -20,7 +30,7 @@ def record(files: Mapping[str, bytes], path: str) -> bytes:
     return output.getvalue().encode()
 
 
-def pack(files: dict[str, bytes], info: str, command: str | None = None) -> bytes:
+def pack(files: dict[str, bytes], info: str) -> bytes:
     record_path = f"{info}/RECORD"
     files[record_path] = record(files, record_path)
 
@@ -30,8 +40,8 @@ def pack(files: dict[str, bytes], info: str, command: str | None = None) -> byte
         for path, data in files.items():
             entry = zipfile.ZipInfo(path, date_time=(1980, 1, 1, 0, 0, 0))
             entry.create_system = 3
-            entry.external_attr = (0o100755 if path == command else 0o100644) << 16
+            entry.external_attr = 0o100644 << 16
             z.writestr(entry, data)
     if output.tell() > MAX_WHEEL:
-        raise ValueError("Wheel exceeds the size limit of this prototype")
+        raise ValueError("Manager wheel exceeds 4 MiB")
     return output.getvalue()

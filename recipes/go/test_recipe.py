@@ -11,7 +11,6 @@ class GoTests(unittest.TestCase):
         self.assertEqual(recipe.name, "venv-go")
         self.assertFalse(recipe.local_only)
         manager = recipe.manager
-        assert manager
         self.assertEqual(
             manager.source,
             JSONReleases(
@@ -28,7 +27,6 @@ class GoTests(unittest.TestCase):
             self.assertEqual(target.url.endswith(".zip"), tag.startswith("win"))
             self.assertEqual(target.root, "go")
         runtime = recipe.runtime
-        assert runtime
         self.assertEqual(
             runtime.always, {"GOROOT": "{install}", "GOTOOLCHAIN": "local"}
         )

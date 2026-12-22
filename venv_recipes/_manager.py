@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
@@ -161,6 +162,7 @@ class Manager:
     redirect_hosts: tuple[str, ...] = ()
     asset_versions: dict[str, str] = field(default_factory=dict)
     archives: Mapping[str, SDKTemplate | BinaryTemplate] = field(default_factory=dict)
+    minimum_glibc: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not isinstance(self.source, (GitHubReleases, JSONReleases)):
@@ -181,6 +183,16 @@ class Manager:
             if host in hosts:
                 raise ValueError(f"Ambiguous SDK selection for {host}")
             hosts.add(host)
+        if not isinstance(self.minimum_glibc, dict) or any(
+            tag not in self.targets
+            or not host_key(tag).startswith("linux-")
+            or not isinstance(version, str)
+            or not re.fullmatch(r"[0-9]{1,3}\.[0-9]{1,3}", version)
+            for tag, version in self.minimum_glibc.items()
+        ):
+            raise ValueError(
+                "Expected a minimum glibc version for a managed Linux host"
+            )
         if not isinstance(self.archives, Mapping):
             raise ValueError("Expected additional archive templates")
         for selector, spec in self.archives.items():
@@ -205,21 +217,6 @@ class Manager:
             exact_version(version)
             exact_version(label)
 
-    @property
-    def schema(self) -> int:
-        """Keep the original wire format for plain GitHub SDK policies."""
-        if (
-            isinstance(self.source, JSONReleases)
-            or self.source.checksums
-            or self.archives
-            or any(
-                isinstance(v, BinaryTemplate) or k.startswith("manylinux_")
-                for k, v in self.targets.items()
-            )
-        ):
-            return 3
-        return 2
-
     def template(self, tag: str) -> SDKTemplate | BinaryTemplate:
         return self.targets[tag] if tag in self.targets else self.archives[tag]
 
@@ -227,7 +224,21 @@ class Manager:
         return self.template(tag).filename(self.asset_versions.get(version, version))
 
     def host(self) -> str:
-        return select_host({host_key(tag): tag for tag in self.targets})
+        tag = select_host({host_key(tag): tag for tag in self.targets})
+        # The platform identifier is also part of existing locks. Only the
+        # producer's runtime requirements determine whether libc matters.
+        minimum = self.minimum_glibc.get(tag)
+        if minimum:
+            try:
+                current = os.confstr("CS_GNU_LIBC_VERSION")
+            except (AttributeError, OSError, ValueError):
+                current = None
+            match = re.fullmatch(r"glibc ([0-9]+)\.([0-9]+)", current or "")
+            if not match or tuple(map(int, match.groups())) < tuple(
+                map(int, minimum.split("."))
+            ):
+                raise ValueError(f"Requires glibc {minimum} or newer")
+        return tag
 
     def settings(self) -> dict[str, object]:
         spec: dict[str, object] = {
@@ -242,6 +253,8 @@ class Manager:
             spec["github_releases"] = source
         else:
             spec["json_releases"] = asdict(self.source)
+        if self.minimum_glibc:
+            spec["minimum_glibc"] = self.minimum_glibc
         if self.archives:
             spec["archives"] = {tag: asdict(sdk) for tag, sdk in self.archives.items()}
         return spec
@@ -259,6 +272,7 @@ class Manager:
             tuple(doc["redirect_hosts"]),
             doc["asset_versions"],
             _templates(doc.get("archives", {})),
+            doc.get("minimum_glibc", {}),
         )
 
     def target(

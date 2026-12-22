@@ -1,4 +1,4 @@
-"""Trusted readers shared by command and SDK builds and verification."""
+"""Trusted readers for upstream archives."""
 
 import gzip
 import sys
@@ -43,7 +43,7 @@ def _zstd_reader() -> TarReader:
     return decode
 
 
-# Only the engine chooses which code to load. A wheel can supply a filename.
+# Only the engine chooses which code to load for a given archive suffix.
 _TAR_READERS: dict[str, Callable[[], TarReader]] = {
     ".tar.gz": _gzip_reader,
     ".tar.zst": _zstd_reader,

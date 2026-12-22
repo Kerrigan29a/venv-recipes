@@ -1,14 +1,12 @@
 # Venv Recipes
 
-Venv Recipes turns precompiled tools and SDKs into Python packages for virtual environments. Each project can have its own versions, settings and caches. Deleting the environment removes the files kept there.
+Venv Recipes turns a Python recipe into a small version manager for a precompiled tool or SDK. Each recipe produces **one Python wheel for all supported platforms**. The official project hosts the binaries. Each virtual environment owns its installed versions, settings and caches.
 
-The catalog publishes a small version manager for each tool. On first use it selects the latest stable release for your platform, downloads it from the official project and checks its SHA-256 before extraction. It keeps that version until you ask to change it. New upstream releases that follow the same naming and verification rules need no new wheel.
+On first use the manager selects the latest stable release for your platform, downloads it from the official project and checks its SHA-256 before extraction. It keeps that version until you ask to change it. New upstream releases that follow the same naming and verification rules need no new wheel.
 
-**[Browse the recipe catalog](recipes/README.md)** for package names, supported platforms and tool-specific instructions. Where PyPI cannot host a wheel, you can [fetch a verified upstream archive or build locally](docs/recipes.md#upstream-archives).
+**[Browse the recipe catalog](recipes/README.md)** for package names, supported systems and installation instructions. Each entry documents where the tool writes files and what cleanup can remove.
 
 ## Install a package
-
-Check the catalog first. Local-only recipes have no supported index installation. Never install a retired package by its former name. Someone else may now control it.
 
 Start in an activated virtual environment. Each project can then use its own version of a tool. Replace `<package>` and `<version>` with the exact distribution name and release from the [catalog](recipes/README.md). Run **one** command for the index you want.
 
@@ -53,19 +51,17 @@ Project outputs, system keychain entries and installer caches can outlive the en
 
 ## Contributing
 
-To add a tool or update a release, open a pull request with the [recipe](docs/recipes.md), package README and tests together in `recipes/<project>/`. Describe the official source and verification policy, check redistribution rights and document where the tool writes files.
+To add a tool or update its manager, open a pull request with the [recipe](docs/recipes.md), package README and tests together in `recipes/<project>/`. Describe the official source and verification policy, check redistribution rights and document where the tool writes files.
 
-When a pull request merges into `main`, GitHub Actions builds the changed recipes, verifies the wheels and uploads eligible releases to TestPyPI. It checks every filename and SHA-256 digest there before publishing the same wheels to PyPI. Maintainers can also [stop at TestPyPI and promote a release later](docs/publishing.md#stop-at-testpypi).
+When a pull request merges into `main`, GitHub Actions builds and verifies the managers whose approved bytes changed, then uploads eligible releases to TestPyPI. It checks every filename and SHA-256 digest there before publishing the same wheels to PyPI. Maintainers can also [stop at TestPyPI and promote a release later](docs/publishing.md#stop-at-testpypi).
 
 ## Guides
 
 - [Verify an upstream release and install by hash](docs/security.md)
 - [Check an installed environment for changes](docs/security.md#check-an-installed-environment-for-changes)
 - [Understand storage and cleanup](docs/storage.md)
-- [Define a version manager](docs/recipes.md#sdk-managers)
-- [Build a wheel locally](docs/recipes.md#build-locally)
 - [Write a recipe or add a plugin](docs/recipes.md)
 - [Run tests and static checks](docs/development.md)
-- [Release a recipe and recover a partial upload](docs/publishing.md)
+- [Release a recipe and retry a failed publication](docs/publishing.md)
 - [Run your own catalog with GitHub Actions, TestPyPI and PyPI](docs/own-catalog.md)
 - [Explore the research notes and threat model](notes/README.md)

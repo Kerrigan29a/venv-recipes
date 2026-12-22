@@ -13,7 +13,7 @@ from urllib.request import Request
 from urllib.response import addinfourl
 
 from venv_recipes._transfer import Redirects, download
-from venv_recipes.sources import digest
+from venv_recipes.wheel import digest
 
 HOST = "example.org"
 URL = f"https://{HOST}/release.zip"

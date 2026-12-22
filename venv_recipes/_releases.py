@@ -163,9 +163,6 @@ class GitHubReleases:
             f"{self.url}/download/{self.tag_prefix}{exact_version(version)}/{filename}"
         )
 
-    def release_url(self, version: str) -> str:
-        return f"{self.url}/tag/{self.tag_prefix}{exact_version(version)}"
-
     def _read(self, endpoint: str) -> object:
         url = f"https://api.github.com/repos/{self.repository}/releases{endpoint}"
         return _metadata(url, "application/vnd.github+json")
@@ -207,7 +204,7 @@ class GitHubReleases:
             version, prerelease or not re.fullmatch(_STABLE, version), digests
         )
 
-    def resolve(self, selector: str) -> Release:
+    def _metadata_for(self, selector: str) -> Release:
         latest = selector == "stable"
         path = (
             "/latest" if latest else f"/tags/{self.tag_prefix}{exact_version(selector)}"
@@ -219,12 +216,20 @@ class GitHubReleases:
             or (not latest and release.version != selector)
         ):
             raise ValueError("Upstream did not return the requested release")
+        return release
+
+    def latest_version(self) -> str:
+        """Listing only needs the release designation, never a checksum download."""
+        return self._metadata_for("stable").version
+
+    def resolve(self, selector: str) -> Release:
+        release = self._metadata_for(selector)
         if self.checksums:
             name = self.checksums.replace("{version}", release.version)
             checksum_pin = release.assets.get(name)
             if checksum_pin is None:
                 # A historical release without hashes requires a separate pin.
-                if latest or any(release.assets.values()):
+                if selector == "stable" or any(release.assets.values()):
                     raise ValueError("Missing release checksum list or its SHA-256")
                 return release
             with io.BytesIO() as data:
@@ -288,9 +293,6 @@ class JSONReleases:
         if not re.fullmatch("[a-zA-Z0-9_-]*", self.tag_prefix):
             raise ValueError("Invalid release prefix")
 
-    def release_url(self, version: str) -> str:
-        return f"{self.url}#{self.tag_prefix}{exact_version(version)}"
-
     def asset_url(self, version: str, filename: str) -> str:
         prefix = self.tag_prefix + exact_version(version) + "."
         if not re.fullmatch(_FILE, filename) or not filename.startswith(prefix):
@@ -344,6 +346,9 @@ class JSONReleases:
 
     def releases(self) -> Iterator[Release]:
         yield from self._catalog.values()
+
+    def latest_version(self) -> str:
+        return self.resolve("stable").version
 
     def resolve(self, selector: str) -> Release:
         if selector != "stable":

@@ -1,159 +1,199 @@
-"""Inspect immutable build artifacts and confirm index contents without credentials."""
+"""Inspect one approved manager artifact and confirm index contents without credentials."""
 
 import hashlib
 import json
 import os
 import re
-import shutil
 import sys
 import time
 import urllib.error
+import urllib.request
 import zipfile
+from email.message import Message
 from email.parser import BytesParser
 from pathlib import Path
 
-from scripts.release import MAX_UPLOAD, PRODUCTION, TEST, index_files, missing_files
-from venv_recipes.platforms import index_platform
+from venv_recipes._sdk_tree import MIB, bounded
+from venv_recipes.wheel import MAX_WHEEL, wheel_name
 
+TEST = "test.pypi.org"
+PRODUCTION = "pypi.org"
 INDEXES = {"testpypi": TEST, "pypi": PRODUCTION}
 DELAYS = (0, 2, 4, 8, 16, 30)
+RECIPE = r"[a-z][a-z0-9_-]*"
+PROJECT = r"[a-z0-9]+(?:-[a-z0-9]+)*"
+VERSION = r"[0-9]+(?:\.[0-9]+){1,3}(?:\.post[0-9]+)?"
+SHA256 = r"[0-9a-f]{64}"
 
 
-def filenames(project: str, version: str, targets: str) -> set[str]:
-    tags = targets.split(",")
+def recipe_dir(recipe: str) -> Path:
+    if not re.fullmatch(RECIPE, recipe):
+        raise ValueError("Invalid recipe directory")
+    return Path("recipes") / recipe
+
+
+def check_pin(recipe: str, project: str, version: str, digest: str) -> None:
+    """Bind the wheel to its own reviewable requirement without running a recipe."""
+    path = recipe_dir(recipe) / "requirements.txt"
+    if path.is_symlink() or path.parent.is_symlink() or not path.is_file():
+        raise ValueError(f"Missing regular pin file for {project}")
+    with path.open(encoding="utf-8") as lock:
+        if (
+            lock.readline(512).rstrip("\n")
+            != f"{project}=={version} --hash=sha256:{digest}"
+        ):
+            raise ValueError(f"Mismatched manager wheel pin for {project}")
+
+
+def validate(project: str, version: str) -> None:
     if (
-        not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", project)
+        not re.fullmatch(PROJECT, project)
         or project == "venv-recipes"
-        or not re.fullmatch(r"[0-9]+(\.[0-9]+){1,3}(\.post[0-9]+)?", version)
-        or len(tags) != len(set(tags))
-        or (tags != ["any"] and any(not index_platform(tag) for tag in tags))
+        or not re.fullmatch(VERSION, version)
     ):
         raise ValueError("Invalid catalog release plan")
-    return {f"{project.replace('-', '_')}-{version}-py3-none-{tag}.whl" for tag in tags}
 
 
-def inspect_wheels(
-    directory: Path, project: str, version: str, targets: str
-) -> dict[str, str]:
-    """Bind the downloaded payload to the plan before passing it to a publisher."""
-    names = filenames(project, version, targets)
-    if names != {path.name for path in directory.iterdir()}:
-        raise ValueError("Unexpected or missing wheel in the candidate artifact")
-    metadata = f"{project.replace('-', '_')}-{version}.dist-info/METADATA"
-    files = {}
-    for name in sorted(names):
-        path = directory / name
-        limit = 4 * 1024 * 1024 if targets == "any" else MAX_UPLOAD
-        if path.is_symlink() or not path.is_file() or path.stat().st_size > limit:
-            raise ValueError(f"Invalid wheel or size for {name}")
-        with zipfile.ZipFile(path) as wheel:
-            members = [
-                entry
-                for entry in wheel.infolist()
-                if entry.filename.endswith(".dist-info/METADATA")
+def published(host: str, project: str, version: str) -> str | None:
+    """Only a genuine 404 means a release is absent. Any unexpected file is a conflict."""
+    validate(project, version)
+    if host not in INDEXES.values():
+        raise ValueError("Unexpected package index")
+    url = f"https://{host}/pypi/{project}/{version}/json"
+    try:
+        with urllib.request.urlopen(url, timeout=30) as response:
+            if response.url != url:
+                raise ValueError(f"Unexpected redirect from {host}")
+            release = json.loads(bounded(response, 4 * MIB))
+    except urllib.error.HTTPError as error:
+        error.close()
+        if error.code == 404 and error.url == url:
+            return None
+        raise
+    files = release["urls"]
+    if (
+        not isinstance(files, list)
+        or len(files) != 1
+        or files[0]["filename"] != wheel_name(project, version)
+        or files[0]["yanked"] is not False
+    ):
+        raise ValueError(f"Unexpected or yanked release on {host} for {project}")
+    digest = files[0]["digests"]["sha256"]
+    if not isinstance(digest, str) or not re.fullmatch(SHA256, digest):
+        raise ValueError(f"Invalid digest on {host} for {project}")
+    return digest
+
+
+def present(host: str, project: str, version: str, expected: str) -> bool:
+    actual = published(host, project, version)
+    if actual is None:
+        return False
+    if actual != expected:
+        raise ValueError(f"Conflicting release on {host} for {project} {version}")
+    return True
+
+
+def inspect_wheel(directory: Path, project: str, version: str) -> str:
+    """Check the only file allowed to reach a publisher, including its internal identity."""
+    validate(project, version)
+    path = directory / wheel_name(project, version)
+    if (
+        directory.is_symlink()
+        or list(directory.iterdir()) != [path]
+        or path.is_symlink()
+        or not path.is_file()
+        or path.stat().st_size > MAX_WHEEL
+    ):
+        raise ValueError("Expected a single universal manager wheel up to 4 MiB")
+    info = f"{project.replace('-', '_')}-{version}.dist-info"
+    with zipfile.ZipFile(path) as wheel:
+
+        def headers(filename: str, limit: int) -> Message:
+            entries = [
+                e
+                for e in wheel.infolist()
+                if e.filename.endswith(".dist-info/" + filename)
             ]
             if (
-                len(members) != 1
-                or members[0].filename != metadata
-                or members[0].file_size > 1024 * 1024
+                len(entries) != 1
+                or entries[0].filename != f"{info}/{filename}"
+                or entries[0].file_size > limit
             ):
-                raise ValueError(f"Unexpected metadata for {name}")
-            headers = BytesParser().parsebytes(wheel.read(members[0]), headersonly=True)
-            if headers.get_all("Name") != [project] or headers.get_all("Version") != [
-                version
-            ]:
-                raise ValueError(f"Metadata does not match the release plan for {name}")
-            if targets == "any":
-                header = wheel.getinfo(metadata.removesuffix("METADATA") + "WHEEL")
-                if header.file_size > 4096:
-                    raise ValueError("Invalid manager headers")
-                tags = BytesParser().parsebytes(wheel.read(header), headersonly=True)
-                if tags.get_all("Tag") != ["py3-none-any"] or tags.get_all(
-                    "Root-Is-Purelib"
-                ) != ["true"]:
-                    raise ValueError("Expected a pure Python manager")
-        with path.open("rb") as source:
-            files[name] = hashlib.file_digest(source, "sha256").hexdigest()
-    return files
+                raise ValueError(f"Unexpected {filename} for {path.name}")
+            return BytesParser().parsebytes(wheel.read(entries[0]), headersonly=True)
+
+        metadata = headers("METADATA", MIB)
+        if metadata.get_all("Name") != [project] or metadata.get_all("Version") != [
+            version
+        ]:
+            raise ValueError("Metadata does not match the release plan")
+        tags = headers("WHEEL", 4096)
+        if tags.get_all("Tag") != ["py3-none-any"] or tags.get_all(
+            "Root-Is-Purelib"
+        ) != ["true"]:
+            raise ValueError("Expected a pure Python manager")
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
 
 
-def check_manager_pin(project: str, version: str, sha256: str) -> None:
-    """Require the exact wheel approved in Git before either index sees it."""
-    expected = f"{project}=={version} --hash=sha256:{sha256}"
-    for path in Path("recipes").glob("*/requirements.txt"):
-        if path.is_symlink() or path.parent.is_symlink() or not path.is_file():
-            continue
-        with path.open(encoding="utf-8") as lock:
-            if lock.readline(512).rstrip("\n") == expected:
-                return
-    raise ValueError(f"Missing or mismatched manager wheel pin for {project}")
-
-
-def inspect(root: Path, project: str, version: str, targets: str) -> dict[str, str]:
-    """Use the original artifact whenever the entire release is missing."""
-    directory = root / "candidate"
-    files = inspect_wheels(directory, project, version, targets)
-    if targets == "any":
-        check_manager_pin(project, version, next(iter(files.values())))
-    outputs = {"expected": json.dumps(files, separators=(",", ":"))}
-    for index, host in INDEXES.items():
-        existing = index_files(host, project, version)
-        missing = missing_files(project, files, existing)
-        print(
-            f"{host} needs {len(missing)} of {len(files)} wheels for {project} {version}"
+def inspect(
+    directory: Path, recipe: str, project: str, version: str, mode: str
+) -> dict[str, str]:
+    if mode not in {"preview", "stage", "release", "promote"}:
+        raise ValueError("Invalid publication mode")
+    sha = inspect_wheel(directory, project, version)
+    check_pin(recipe, project, version, sha)
+    staged = present(TEST, project, version, sha)
+    if mode == "promote" and not staged:
+        raise ValueError("Promotion requires the matching wheel on TestPyPI")
+    outputs = {"expected": sha, "testpypi": "present" if staged else "missing"}
+    if mode != "stage":
+        outputs["pypi"] = (
+            "present" if present(PRODUCTION, project, version, sha) else "missing"
         )
-        if not missing:
-            outputs[index] = "none"
-        elif missing == files.keys():
-            outputs[index] = "all"
-        else:
-            outputs[index] = "subset"
-            subset = root / index
-            subset.mkdir()
-            for name in missing:
-                shutil.copyfile(directory / name, subset / name)
     return outputs
 
 
-def confirm(
-    index: str, project: str, version: str, targets: str, expected: dict[str, str]
-) -> None:
-    """Wait for index propagation. A conflicting file must stop promotion at once."""
+def confirm(index: str, project: str, version: str, expected: str) -> None:
+    """Retry index propagation. Reject a conflicting release immediately."""
     host = INDEXES[index]
-    if filenames(project, version, targets) != expected.keys() or not all(
-        re.fullmatch("[0-9a-f]{64}", digest) for digest in expected.values()
-    ):
-        raise ValueError("Invalid expected release digests")
+    if not re.fullmatch(SHA256, expected):
+        raise ValueError("Invalid expected release digest")
     for delay in DELAYS:
         if delay:
             time.sleep(delay)
         try:
-            actual = index_files(host, project, version)
+            if present(host, project, version, expected):
+                print(
+                    f"Confirmed {project} {version} on {host} with SHA-256 {expected}"
+                )
+                return
         except urllib.error.HTTPError as error:
             if error.code != 429 and error.code < 500:
                 raise
-            continue
         except (urllib.error.URLError, TimeoutError):
             continue
-        if not missing_files(project, expected, actual):
-            print(
-                f"Confirmed {len(expected)} wheel digests on {host} for {project} {version}"
-            )
-            return
-    raise RuntimeError(f"Could not confirm the complete release on {host}")
+    raise RuntimeError(f"Could not confirm {project} {version} on {host}")
 
 
 def main() -> None:
     env = os.environ
-    project, version, targets = env["PROJECT"], env["VERSION"], env["TARGETS"]
+    project, version = env["PROJECT"], env["VERSION"]
     match sys.argv[1:]:
         case ["inspect"]:
-            result = inspect(Path(env["RUNNER_TEMP"]), project, version, targets)
+            result = inspect(
+                Path(env["RUNNER_TEMP"]) / "candidate",
+                env["RECIPE"],
+                project,
+                version,
+                env["MODE"],
+            )
             with Path(env["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as out:
                 for key, value in result.items():
                     print(f"{key}={value}", file=out)
+                    print(f"{project} {version} {key}={value}")
         case ["confirm", index] if index in INDEXES:
-            confirm(index, project, version, targets, json.loads(env["EXPECTED"]))
+            confirm(index, project, version, env["EXPECTED"])
         case _:
             raise SystemExit("Expected inspect or confirm <testpypi|pypi>")
 

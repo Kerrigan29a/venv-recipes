@@ -7,14 +7,14 @@ This unofficial package manages [Lean 4 releases](https://github.com/leanprover/
 ```bash
 uv venv --python 3.14 .venv
 source .venv/bin/activate
-uv pip install --only-binary=:all: venv-lean4==0.1.0
+uv --no-config pip install --default-index https://test.pypi.org/simple/ --only-binary=:all: --no-deps venv-lean4==0.2.0
 lean --version
 lake --version
 ```
 
-On Windows, replace the activation line with `.\.venv\Scripts\Activate.ps1` in PowerShell. With an activated, pip-enabled environment, use `python -m pip install --only-binary=:all: venv-lean4==0.1.0`. The package version identifies the manager. It does not pin Lean.
+On Windows, replace the activation line with `.\.venv\Scripts\Activate.ps1` in PowerShell. This example uses Python 3.14 and the [TestPyPI preview](https://test.pypi.org/project/venv-lean4/0.2.0/). Once the same release is available on PyPI, use `uv pip install --only-binary=:all: venv-lean4==0.2.0`. The package version identifies the manager. It does not pin Lean.
 
-Installing by name trusts the Python wheel and any decoder. **Before running any of their code**, you can instead install using `uv pip install --only-binary=:all: --require-hashes -r requirements.txt`. Obtain [requirements.txt](https://github.com/Kerrigan29a/venv-recipes/blob/main/recipes/lean/requirements.txt) from a reviewed commit matching the package. Check the dependency versions and hashes independently.
+Installing by name trusts the Python wheel and any decoder. **Before running any of their code**, you can pin the wheel by replacing `venv-lean4==0.2.0` in the Python 3.14 example with `--require-hashes -r requirements.txt`. Obtain [requirements.txt](https://github.com/Kerrigan29a/venv-recipes/blob/main/recipes/lean/requirements.txt) from a reviewed commit matching the package. Check the dependency versions and hashes independently.
 
 A maintained Python with `compression.zstd` (3.14+) avoids an extra dependency. Python 3.9 uses `backports.zstd==1.3.0`. Python 3.10–3.13 use `backports.zstd==1.9.0`. When installing the preview from TestPyPI, install the applicable decoder from PyPI first and request only the preview wheel from TestPyPI. See the [separate index commands](https://github.com/Kerrigan29a/venv-recipes#install-a-package).
 
@@ -100,8 +100,8 @@ Use a fresh environment. The retired TestPyPI preview used a different name and 
 Use a trusted copy of [Venv Recipes](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/security.md#verify-a-manager) from the matching release commit and a separately approved manifest digest. A digest copied from an untrusted package page cannot authenticate that package.
 
 ```bash
-python3.14 -m venv_recipes verify-manager venv_lean4-0.1.0-py3-none-any.whl \
-  --manifest-sha256 93a92143bcb61e3c03fec778bb90a6cf8d51eb30db3f31aa2037a02607584c54 \
+python3.14 -m venv_recipes verify-manager venv_lean4-0.2.0-py3-none-any.whl \
+  --manifest-sha256 2632bf7f7f51d2be2c08dabd8dee822cb7bb8e5ab3470a07ca6ce5be3fc325ba \
   --readme recipes/lean/README.md --requirements verified.txt
 ```
 

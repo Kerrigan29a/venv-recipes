@@ -7,7 +7,6 @@ import json
 import os
 import shutil
 import stat
-import subprocess
 import sys
 from dataclasses import dataclass
 from importlib import import_module
@@ -94,30 +93,6 @@ class Launcher:
             env[key] = str(path)
         env.update(self.variables)
         return env
-
-    def launch(self, command: str) -> int:
-        prefix = Path(sys.prefix).resolve()
-        install = prefix / "share" / "venv-recipes" / self.name
-        args = [str(install / "bin" / command), *sys.argv[1:]]
-        root = None
-        if os.environ.get("VENV_RECIPES_USE_SYSTEM") == "1":
-            env = os.environ.copy()
-        else:
-            root = state_path(prefix, self.name)
-            env = self.environment(root)
-        for key, value in self.always.items():
-            env[key] = value.replace("{install}", str(install))
-        if root is not None:
-            run = getattr(self.plugin(), "run", None)
-            if run is not None:
-                result = run(command, args, env, root)
-                if result is not None:
-                    if type(result) is not int:
-                        raise TypeError("Plugin run must return an exit code or None")
-                    return result
-        if os.name == "nt":
-            return subprocess.call(args, env=env)
-        os.execve(args[0], args, env)
 
     def clean(self) -> None:
         parser = argparse.ArgumentParser(

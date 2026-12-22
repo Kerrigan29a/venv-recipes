@@ -27,7 +27,6 @@ from ._sdk_tree import (
     MAX_SDK,
     MAX_TREE,
     MIB,
-    Entry,
     Reader,
     archive_entries,
     bounded,
@@ -66,13 +65,15 @@ class Target:
 
 
 def host_key(tag: str) -> str:
-    """Map supported SDK tags to unambiguous host keys for a Python wheel."""
+    """Map persistent platform identifiers in SDK locks to native host keys."""
     if re.fullmatch(r"macosx_[0-9]+_[0-9]+_(?:arm64|x86_64)", tag):
         cpu = tag.split("_", 3)[3]
         return "darwin-" + ("aarch64" if cpu == "arm64" else cpu)
-    if re.fullmatch(r"linux_[a-z0-9_]+", tag):
+    if re.fullmatch(r"linux_[a-z0-9]+(?:_[a-z0-9]+)*", tag):
         return "linux-" + tag.removeprefix("linux_")
-    if match := re.fullmatch(r"manylinux_[0-9]+_[0-9]+_([a-z0-9_]+)", tag):
+    if match := re.fullmatch(
+        r"manylinux_[0-9]+_[0-9]+_([a-z0-9]+(?:_[a-z0-9]+)*)", tag
+    ):
         return "linux-" + match[1]
     if tag in ("win_amd64", "win_arm64", "win32"):
         return {
@@ -110,14 +111,6 @@ def select_host(hosts: dict[str, str]) -> str:
         if current < minimum:
             raise ValueError(f"Requires macOS {minimum[0]}.{minimum[1]} or newer")
     return tag
-
-
-def payload_entries(target: Target, archive: IO[bytes]) -> Generator[Entry, None, None]:
-    with closing(archive_entries(target.url, archive)) as entries:
-        if target.layout is None:
-            yield from entries
-        else:
-            yield from selected_entries(target.layout, entries)
 
 
 def receive(
@@ -222,6 +215,24 @@ class Inventory:
             "tree": fingerprint(self.hashes),
         }
         return (json.dumps(doc, sort_keys=True, indent=2) + "\n").encode()
+
+
+def inventory_receipt(
+    target: Target,
+    archive: IO[bytes],
+    folder: Path | None = None,
+    progress: Progress | None = None,
+) -> bytes:
+    """Apply identical member, license and executable checks with or without a disk tree."""
+    files = Inventory(folder, target.tag.startswith("win"), progress)
+    with closing(archive_entries(target.url, archive)) as entries:
+        payload = selected_entries(target.layout, entries) if target.layout else entries
+        commands = write_tree(
+            files, payload, target.root, target.executables, files.windows
+        )
+    if progress is not None:
+        progress.update("Verifying SDK inventory")
+    return files.receipt(target.sha256, commands)
 
 
 def check_receipt(raw: bytes, target: Target) -> None:
@@ -330,19 +341,8 @@ def install(
         pending = Path(work) / "ready"
         folder = pending / "tree"
         folder.mkdir(mode=0o700, parents=True)
-        files = Inventory(folder, target.tag.startswith("win"), progress)
         with _archive(target, hosts, Path(work), source, cache, progress) as archive:
-            with closing(payload_entries(target, archive)) as entries:
-                _, commands, _, _ = write_tree(
-                    files,
-                    entries,
-                    target.root,
-                    target.executables,
-                    target.tag.startswith("win"),
-                )
-        if progress is not None:
-            progress.update("Verifying SDK inventory")
-        raw = files.receipt(target.sha256, commands)
+            raw = inventory_receipt(target, archive, folder, progress)
         if target.receipt_sha256 is not None:
             check_receipt(raw, target)
         measured = replace(target, receipt_sha256=hashlib.sha256(raw).hexdigest())
@@ -372,18 +372,20 @@ def check_installation(
     commands = info.get("commands")
     if not isinstance(commands, dict) or set(commands) != set(target.executables):
         raise ValueError("Invalid SDK command inventory")
+    if command is not None and command not in target.executables:
+        raise ValueError(f"Unknown SDK command: {command}")
     for name, executable in target.executables.items():
         if command is not None and name != command:
             continue
         path = private(directory / "bin" / executable)
         if not path.is_file() or not os.access(path, os.X_OK):
             raise ValueError(f"Missing SDK command: {name}")
-        with path.open("rb") as stream:
-            sha, _ = copy_hash(stream, None, MAX_TREE)
-        if sha.hex() != commands[name]:
-            raise ValueError(f"SDK command changed: {name}")
-    if command is not None:
-        return
+        if command is not None:
+            with path.open("rb") as stream:
+                sha, _ = copy_hash(stream, None, MAX_TREE)
+            if sha.hex() != commands[name]:
+                raise ValueError(f"SDK command changed: {name}")
+            return
     hashes: dict[str, str] = {}
     jobs = worker_count(workers)
     for path, mode, sha_hex in ordered_map(
@@ -398,6 +400,11 @@ def check_installation(
             progress.update(
                 "Checking installed SDK", len(hashes), info["files"], "files"
             )
+    # The full scan already read the commands. Strip the mode marker to
+    # compare their fresh digests with the independent command inventory.
+    for name, executable in target.executables.items():
+        if hashes.get(f"bin/{executable}", "")[1:] != commands[name]:
+            raise ValueError(f"SDK command changed: {name}")
     if len(hashes) != info.get("files") or fingerprint(hashes) != info.get("tree"):
         raise ValueError("SDK files differ from the pinned installation")
 

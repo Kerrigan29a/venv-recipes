@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import IO
 
 from ._parallel import ordered_map, worker_count
-from .sources import MIB, copy_hash, digest
+from ._sdk_tree import MIB, copy_hash
 
 MAX_LINE = 256 * 1024
 MAX_BASELINE = 128 * MIB
@@ -98,7 +98,7 @@ def _entry(item: tuple[Path, os.stat_result]) -> tuple[Path, os.stat_result, str
     path, info = item
     mode = info.st_mode
     if stat.S_ISLNK(mode):
-        value = "link " + digest(os.fsencode(os.readlink(path)))
+        value = "link " + hashlib.sha256(os.fsencode(os.readlink(path))).hexdigest()
     elif stat.S_ISREG(mode):
         value = "file " + _hash(path, info)
     else:
@@ -138,7 +138,9 @@ def _records(
     root: Path, work: IO[bytes], workers: int, resume: bool
 ) -> Iterator[tuple[str, str]]:
     """Reuse only an unchanged prefix of an explicitly trusted checkpoint."""
-    header = _line({"checkpoint": 1, "root": digest(os.fsencode(root))})
+    header = _line(
+        {"checkpoint": 1, "root": hashlib.sha256(os.fsencode(root)).hexdigest()}
+    )
     remaining = _paths(root)
     if resume:
         if work.readline(MAX_LINE + 1) != header:

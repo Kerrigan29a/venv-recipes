@@ -1,27 +1,24 @@
-import io
-import json
+"""Exercise release choices and changes between real Git trees, without credentials."""
+
 import os
-import subprocess
 import tempfile
 import unittest
-import urllib.error
-import zipfile
 from contextlib import chdir
 from dataclasses import replace
-from email.message import Message
 from pathlib import Path
 from unittest.mock import patch
-from urllib.response import addinfourl
 
-from scripts import release
-from venv_recipes import Asset, Package
+from scripts import catalog, release
+from venv_recipes import GitHubReleases, Manager, Package, Runtime, SDKTemplate
 from venv_recipes.loader import load
-from venv_recipes.sources import digest
-from venv_recipes.verify import verify
+from venv_recipes.manager import render_manager
+from venv_recipes.wheel import digest
 
 MAIN = release.MAIN
 TAG = "refs/tags/demo-v1.2.3.post1"
 DEMO = Path("recipes/demo/recipe.py")
+PROJECT = "venv-demo"
+PLAN = {"recipe": "demo", "project": PROJECT, "version": "1.2.3.post1"}
 
 
 class ReleaseTests(unittest.TestCase):
@@ -33,22 +30,33 @@ class ReleaseTests(unittest.TestCase):
         release.git("config", "user.name", "Test")
         release.git("config", "user.email", "test@example.org")
         release.git("config", "commit.gpgsign", "false")
-        archive = io.BytesIO()
-        with zipfile.ZipFile(archive, "w") as z:
-            z.writestr("demo", b"unexecuted command")
-            z.writestr("LICENSE", b"MIT")
-        self.raw = archive.getvalue()
-        self.asset = Asset(
-            "https://example.org/demo.zip", "demo", "LICENSE", digest(self.raw)
-        )
         self.package = Package(
-            "local-demo", "1.2.3", "MIT", {"macosx_13_0_x86_64": self.asset}, revision=1
+            PROJECT,
+            "1.2.3",
+            "MIT",
+            Manager(
+                GitHubReleases("example/demo"),
+                {"linux_x86_64": SDKTemplate("demo.zip", "demo", ("demo",))},
+            ),
+            Runtime(),
+            revision=1,
+            readme="Demo\n",
         )
-        DEMO.parent.mkdir(parents=True)
-        DEMO.write_text(
-            f"from venv_recipes import Asset, Package\nrecipe = {self.package!r}\n"
-        )
+        self.sha = self.write(self.package)
         self.initial = self.commit()
+
+    def write(self, package: Package, path: Path = DEMO) -> str:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            "from venv_recipes import GitHubReleases, Manager, Package, Runtime, SDKTemplate\n"
+            f"recipe = {package!r}\n"
+        )
+        _, data = render_manager(package)
+        sha = digest(data)
+        path.with_name("requirements.txt").write_text(
+            f"{package.name}=={package.wheel_version} --hash=sha256:{sha}\n"
+        )
+        return sha
 
     def commit(self) -> str:
         release.git("add", "-A")
@@ -56,222 +64,217 @@ class ReleaseTests(unittest.TestCase):
         release.git("update-ref", "refs/remotes/origin/main", "HEAD")
         return release.git("rev-parse", "HEAD")
 
-    def test_push_boundaries(self) -> None:
-        self.assertEqual(release.changed_recipes(release.ZERO, MAIN), [DEMO])
-        Path("README.md").write_text("Documentation")
-        other = self.commit()
-        self.assertEqual(release.changed_recipes(self.initial, MAIN), [])
-        with self.assertRaisesRegex(ValueError, "changed"):
-            release.changed_recipes(release.ZERO, TAG)
+    def test_select_only_changed_bytes_and_never_execute_the_old_recipe(self) -> None:
+        self.assertEqual(release.plan(release.ZERO, MAIN), [PLAN])
+        DEMO.write_text("raise AssertionError('untrusted old code')")
+        before = self.commit()
+        self.write(self.package)
+        self.commit()
+        DEMO.write_text(DEMO.read_text() + "# Comment only\n")
+        DEMO.with_name("README.md").write_text("Demo\n")
+        Path("README.md").write_text("Catalog guide")
+        self.commit()
+        with patch("urllib.request.urlopen", side_effect=AssertionError):
+            self.assertEqual(release.plan(before, MAIN), [])
+            self.assertEqual(release.plan(self.initial, MAIN), [])
         second = Path("recipes/second/recipe.py")
-        second.parent.mkdir()
-        second.write_text("new")
+        self.write(replace(self.package, name="venv-second"), second)
         self.commit()
-        DEMO.write_text("modified")
+        self.write(replace(self.package, revision=2))
         self.commit()
-        self.assertEqual(release.changed_recipes(other, MAIN), [DEMO, second])
-        self.assertEqual(release.changed_recipes(release.ZERO, TAG), [DEMO])
-        base = release.git("rev-parse", "HEAD")
-        DEMO.unlink()
-        new = second.parent.rename("recipes/new") / "recipe.py"
-        self.commit()
-        self.assertEqual(release.changed_recipes(base, MAIN), [new])
-
-    def test_adjacent_readme_and_deleted_recipe(self) -> None:
-        readme = DEMO.with_name("README.md")
-        readme.write_text("# Demo\n")
-        changed = self.commit()
-        self.assertEqual(release.changed_recipes(self.initial, MAIN), [DEMO])
-        self.assertEqual(load(DEMO.parent), load(DEMO))
-        package = load(DEMO)
-        self.assertEqual(package.readme, "# Demo\n")
-        self.assertEqual(release.platforms(replace(package, local_only=True)), [])
-        archive = Path("demo.zip")
-        archive.write_bytes(self.raw)
-        files = release.build_verified(
-            package, list(package.targets), Path("."), Path("out")
-        )
-        (name,) = files
-        wheel = Path("out") / name
-        with zipfile.ZipFile(wheel) as z:
-            metadata = next(path for path in z.namelist() if path.endswith("/METADATA"))
-            self.assertIn(b"# Demo", z.read(metadata))
-        with self.assertRaisesRegex(ValueError, "canonical"):
-            verify(wheel, archive, "demo", sha256=digest(self.raw), readme="# Other")
-        readme.unlink()
-        removed = self.commit()
-        self.assertEqual(release.changed_recipes(changed, MAIN), [DEMO])
-        DEMO.unlink()
-        self.commit()
-        self.assertEqual(release.changed_recipes(removed, MAIN), [])
-
-    def test_plugin_changes_select_the_owning_recipe(self) -> None:
-        plugin = DEMO.with_name("plugin.py")
-        plugin.write_text("def run(): pass")
-        added = self.commit()
-        self.assertEqual(release.changed_recipes(self.initial, MAIN), [DEMO])
-        plugin.write_text("def run(): return 0")
-        changed = self.commit()
-        self.assertEqual(release.changed_recipes(added, MAIN), [DEMO])
-        plugin.unlink()
-        deleted = self.commit()
-        self.assertEqual(release.changed_recipes(changed, MAIN), [DEMO])
-        DEMO.with_name("test_recipe.py").write_text("# Test only")
-        self.commit()
-        self.assertEqual(release.changed_recipes(deleted, MAIN), [])
-
-    def test_immutable_tags_on_main_only(self) -> None:
-        self.assertEqual(release.changed_recipes(release.ZERO, TAG), [DEMO])
-        self.assertEqual(release.load_recipe(DEMO, TAG), self.package)
-        with self.assertRaisesRegex(ValueError, "Expected tag"):
-            release.load_recipe(DEMO, "refs/tags/demo-v1.2.3")
-        with self.assertRaisesRegex(ValueError, "new recipe"):
-            release.changed_recipes(self.initial, TAG)
-        release.git("checkout", "-qb", "side")
-        DEMO.write_text("modified")
-        release.git("commit", "-qam", "Side commit")
-        with self.assertRaises(subprocess.CalledProcessError):
-            release.changed_recipes(release.ZERO, TAG)
-
-    def test_plan_rejects_duplicate_projects(self) -> None:
         self.assertEqual(
-            release.plan(release.ZERO, MAIN),
+            release.plan(before, MAIN),
             [
-                {
-                    "recipe": "demo",
-                    "project": "local-demo",
-                    "version": "1.2.3.post1",
-                    "targets": "macosx_13_0_x86_64",
-                }
+                dict(PLAN, version="1.2.3.post2"),
+                dict(PLAN, recipe="second", project="venv-second"),
             ],
         )
-        Path("recipes/duplicate").mkdir()
-        Path("recipes/duplicate/recipe.py").write_text(DEMO.read_text())
+        DEMO.unlink()
         self.commit()
-        with self.assertRaisesRegex(ValueError, "Multiple recipes"):
-            release.plan(release.ZERO, MAIN)
+        self.assertEqual([p["recipe"] for p in release.plan(before, MAIN)], ["second"])
+
+    def test_description_change_requires_version_even_after_updating_pin(self) -> None:
+        DEMO.with_name("README.md").write_text("New text")
+        self.write(load(DEMO))
+        self.commit()
+        with self.assertRaisesRegex(ValueError, "version or revision"):
+            release.plan(self.initial, MAIN)
+        self.write(replace(load(DEMO), revision=2))
+        self.commit()
+        self.assertEqual(
+            release.plan(self.initial, MAIN), [dict(PLAN, version="1.2.3.post2")]
+        )
+
+    def test_shared_runtime_drift_reports_every_affected_manager(self) -> None:
+        self.write(
+            replace(self.package, name="venv-second"), Path("recipes/other/recipe.py")
+        )
+        base = self.commit()
+        with (
+            patch.object(
+                release, "render_manager", return_value=("new.whl", b"changed")
+            ),
+            self.assertRaises(ValueError) as error,
+        ):
+            release.plan(base, MAIN)
+        self.assertIn(PROJECT, str(error.exception))
+        self.assertIn("venv-second", str(error.exception))
+
+    def test_bad_pin_duplicate_project_and_local_only(self) -> None:
+        self.write(replace(self.package, local_only=True))
+        self.assertEqual(release.plan(release.ZERO, MAIN), [])
+        self.write(self.package)
+        lock = DEMO.with_name("requirements.txt")
+        lock.write_text("wrong")
+        with self.assertRaisesRegex(ValueError, "pin"):
+            release.plan(self.initial, MAIN)
+        self.write(self.package)
+        self.write(self.package, Path("recipes/second/recipe.py"))
+        with self.assertRaisesRegex(ValueError, "Multiple"):
+            release.plan(self.initial, MAIN)
+
+    def test_immutable_tags_on_main_only(self) -> None:
+        self.assertEqual(release.plan(release.ZERO, TAG), [PLAN])
+        for before, ref in [
+            (self.initial, TAG),
+            ("wrong", MAIN),
+            (release.ZERO, "refs/heads/dev"),
+            (release.ZERO, "refs/tags/demo-v2.0"),
+            (release.ZERO, "refs/tags/absent-v1.2"),
+        ]:
+            with self.subTest(ref=ref), self.assertRaises(ValueError):
+                release.plan(before, ref)
+        DEMO.write_text(DEMO.read_text() + "# unchanged\n")
+        self.commit()
+        with self.assertRaisesRegex(ValueError, "changed"):
+            release.plan(release.ZERO, TAG)
 
     def test_promote_one_exact_eligible_release_on_main(self) -> None:
-        second = Path("recipes/second/recipe.py")
-        second.parent.mkdir()
-        second.write_text(DEMO.read_text().replace("local-demo", "local-second"))
-        self.commit()
-        requested = "local-second==1.2.3.post1"
-        self.assertEqual(len(release.plan(release.ZERO, MAIN)), 2)
-        (selected,) = release.plan(release.ZERO, MAIN, requested)
-        self.assertEqual(selected["recipe"], "second")
-        for value in ("local-demo", "local-second==1.2.3", "*", requested + "\n"):
-            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "one"):
-                release.plan(release.ZERO, MAIN, value)
-        for before, ref in [(self.initial, MAIN), (release.ZERO, TAG)]:
-            with self.assertRaisesRegex(ValueError, "on main"):
-                release.plan(before, ref, requested)
-        with patch.object(release, "platforms", return_value=[]):
-            with self.assertRaisesRegex(ValueError, "one"):
-                release.plan(release.ZERO, MAIN, requested)
+        selector = PROJECT + "==1.2.3.post1"
+        self.assertEqual(release.plan(release.ZERO, MAIN, selector), [PLAN])
+        for before, ref, spec in [
+            (self.initial, MAIN, selector),
+            (release.ZERO, TAG, selector),
+            (release.ZERO, MAIN, PROJECT),
+            (release.ZERO, MAIN, PROJECT + "==1.2.3"),
+        ]:
+            with self.assertRaises(ValueError):
+                release.plan(before, ref, spec)
 
-    def test_promotion_requires_manual_dispatch_and_active_catalog(self) -> None:
-        output = Path("outputs")
+    def test_intent(self) -> None:
+        for setting, merged, message, expected in [
+            ("true", True, "Merged", "release"),
+            ("true", True, "Patch [TestPyPI-only] (#7)", "stage"),
+            ("true", True, "", "stage"),
+            ("true", False, "Direct push", "preview"),
+            ("false", True, "Merged", "preview"),
+            ("", False, "Push", "trusted"),
+        ]:
+            with self.subTest(expected=expected):
+                self.assertEqual(
+                    release.intent("push", MAIN, setting, merged, message, ""), expected
+                )
+        dispatch = "workflow_dispatch"
+        exact = PROJECT + "==1.2.3.post1"
+        self.assertEqual(
+            release.intent(dispatch, MAIN, "true", False, "", exact), "promote"
+        )
+        for setting in ["true", "false", ""]:
+            self.assertEqual(
+                release.intent(dispatch, MAIN, setting, False, "", ""), "preview"
+            )
+        for event, ref, setting, selector in [
+            (dispatch, MAIN, "false", exact),
+            (dispatch, MAIN, "", exact),
+            (dispatch, TAG, "true", exact),
+            ("push", MAIN, "true", exact),
+            ("push", MAIN, "yes", ""),
+            ("push", TAG, "true", ""),
+            ("pull_request", MAIN, "", ""),
+        ]:
+            with self.assertRaises(ValueError):
+                release.intent(event, ref, setting, False, "", selector)
+
+    def test_prepare_validates_new_releases_and_rehearsals_but_skips_retries(
+        self,
+    ) -> None:
+        for mode, staged, live in [
+            ("stage", None, True),
+            ("release", self.sha, False),
+            ("preview", self.sha, True),
+            ("promote", self.sha, False),
+        ]:
+            output = Path(mode)
+            with (
+                self.subTest(mode=mode),
+                patch.object(catalog, "published", return_value=staged) as index,
+                patch.object(release, "resolve_sdks", return_value=[]) as resolve,
+            ):
+                kind = release.prepare(self.package, "demo", mode, output, MAIN, set())
+                self.assertEqual(kind, "candidate")
+                self.assertEqual(resolve.called, live)
+                index.assert_called_once_with(
+                    catalog.TEST, PROJECT, self.package.wheel_version
+                )
+                self.assertEqual(
+                    catalog.inspect_wheel(output, PROJECT, self.package.wheel_version),
+                    self.sha,
+                )
+
+    def test_prepare_never_promotes_unstaged_or_conflicting_bytes(self) -> None:
+        with (
+            patch.object(catalog, "published", side_effect=[None, "b" * 64]),
+            patch.object(release, "resolve_sdks", side_effect=AssertionError),
+        ):
+            for mode in ("promote", "stage"):
+                with self.assertRaises(ValueError):
+                    release.prepare(self.package, "demo", mode, Path(mode), MAIN, set())
+
+    def test_trusted_publishing_remains_an_explicit_fork_choice(self) -> None:
+        with (
+            patch.object(
+                catalog, "published", side_effect=[None, None, self.sha, self.sha, None]
+            ),
+            patch.object(release, "resolve_sdks", return_value=[]) as resolve,
+        ):
+            for label, ref, enabled, expected in [
+                ("disabled", MAIN, set(), "candidate"),
+                ("initial", MAIN, {PROJECT}, "publish"),
+                ("retry", MAIN, {PROJECT}, "unchanged"),
+                ("tagged", TAG, set(), "publish"),
+            ]:
+                with self.subTest(label=label):
+                    self.assertEqual(
+                        release.prepare(
+                            self.package, "demo", "trusted", Path(label), ref, enabled
+                        ),
+                        expected,
+                    )
+            self.assertEqual(resolve.call_count, 2)
+
+    def test_main_writes_stage_plan_and_rejects_identity_changes(self) -> None:
         env = {
-            "GITHUB_REF": MAIN,
-            "GITHUB_EVENT_NAME": "push",
-            "GITHUB_OUTPUT": str(output),
             "PUSH_BEFORE": release.ZERO,
-            "PROMOTE": "local-demo==1.2.3.post1",
+            "GITHUB_REF": MAIN,
+            "GITHUB_OUTPUT": "out",
+            "GITHUB_EVENT_NAME": "push",
+            "MERGED": "true",
             "PUBLISH_ON_MERGE": "true",
+            "COMMIT_MESSAGE": "Merge [testpypi-only]",
         }
         with patch.dict(os.environ, env):
-            with self.assertRaisesRegex(ValueError, "explicit manual"):
-                release.main()
-            os.environ["GITHUB_EVENT_NAME"] = "workflow_dispatch"
-            for value in ("false", ""):
-                os.environ["PUBLISH_ON_MERGE"] = value
-                with self.assertRaisesRegex(ValueError, "active catalog"):
-                    release.main()
-            self.assertFalse(output.exists())
-            os.environ["PUBLISH_ON_MERGE"] = "true"
             release.main()
-            self.assertEqual(
-                json.loads(output.read_text().removeprefix("projects=")),
-                release.plan(release.ZERO, MAIN),
-            )
-
-    def test_prepare_and_promote(self) -> None:
+        self.assertIn("mode=stage", Path("out").read_text())
         with (
-            patch(
-                "urllib.request.OpenerDirector.open",
-                side_effect=lambda request, timeout: addinfourl(
-                    io.BytesIO(self.raw), Message(), request.full_url, 200
-                ),
+            patch.dict(
+                os.environ,
+                {
+                    "GITHUB_REF": MAIN,
+                    "RECIPE": "demo",
+                    "PROJECT": PROJECT,
+                    "VERSION": "2.0",
+                },
             ),
-            patch.object(release, "published") as index,
+            self.assertRaisesRegex(ValueError, "identity"),
         ):
-            self.assertEqual(
-                release.prepare(self.package, MAIN, set(), Path("preview")), "preview"
-            )
-            index.assert_not_called()
-            index.return_value = {}
-            self.assertEqual(
-                release.prepare(self.package, MAIN, {"local-demo"}, Path("test")),
-                "publish",
-            )
-            (wheel,) = Path("test").glob("*.whl")
-            self.assertEqual(
-                wheel.name, "local_demo-1.2.3.post1-py3-none-macosx_13_0_x86_64.whl"
-            )
-            tested = {wheel.name: digest(wheel.read_bytes())}
-            index.side_effect = [tested, {}]
-            self.assertEqual(
-                release.prepare(self.package, TAG, set(), Path("prod")), "publish"
-            )
-            self.assertEqual(
-                wheel.read_bytes(), (Path("prod") / wheel.name).read_bytes()
-            )
-            with (
-                patch.object(release, "MAX_UPLOAD", 1),
-                self.assertRaisesRegex(ValueError, "limit"),
-            ):
-                release.prepare(self.package, MAIN, set(), Path("large"))
-
-    def test_retry_and_conflicts(self) -> None:
-        files = {"first.whl": "a", "second.whl": "b"}
-        with patch.object(release, "published") as index:
-            index.return_value = {"first.whl": "a"}
-            self.assertEqual(
-                release.pending(self.package, files, False), {"second.whl"}
-            )
-            with self.assertRaisesRegex(ValueError, "TestPyPI"):
-                release.pending(self.package, files, True)
-            index.return_value = files
-            self.assertEqual(release.pending(self.package, files, True), set())
-            for conflict in ({"first.whl": "other"}, {"unknown.whl": "a"}):
-                index.side_effect = [files, conflict]
-                with self.assertRaisesRegex(ValueError, "revision"):
-                    release.pending(self.package, files, True)
-
-    def test_index_errors(self) -> None:
-        url = "https://test.pypi.org/pypi/local-demo/1.2.3.post1/json"
-        with patch("urllib.request.urlopen") as http:
-            for code in (404, 503):
-                http.side_effect = urllib.error.HTTPError(
-                    url, code, "", Message(), None
-                )
-                if code == 404:
-                    self.assertEqual(release.published(release.TEST, self.package), {})
-                else:
-                    with self.assertRaises(urllib.error.HTTPError):
-                        release.published(release.TEST, self.package)
-            http.side_effect = None
-            raw = json.dumps({"urls": [{"filename": "y.whl", "yanked": True}]}).encode()
-            http.return_value = addinfourl(io.BytesIO(raw), Message(), url)
-            with self.assertRaisesRegex(ValueError, "Yanked"):
-                release.published(release.TEST, self.package)
-            http.return_value = addinfourl(
-                io.BytesIO(raw), Message(), "https://other.example/"
-            )
-            with self.assertRaisesRegex(ValueError, "redirect"):
-                release.published(release.TEST, self.package)
-
-
-if __name__ == "__main__":
-    unittest.main()
+            release.main()

@@ -9,13 +9,13 @@ Use Python 3.9 or newer. This manager uses only the standard library. The packag
 ```sh
 uv venv .venv
 source .venv/bin/activate
-uv --no-config pip install --default-index https://test.pypi.org/simple/ --only-binary=:all: --no-deps venv-go==0.1.0
+uv --no-config pip install --default-index https://test.pypi.org/simple/ --only-binary=:all: --no-deps venv-go==0.2.0
 go version
 ```
 
-On Windows, activate with `.\.venv\Scripts\Activate.ps1` in PowerShell. This example uses the [TestPyPI preview](https://test.pypi.org/project/venv-go/0.1.0/). Once the same release is available on PyPI, use `uv pip install --only-binary=:all: venv-go==0.1.0`. Keep the two indexes separate.
+On Windows, activate with `.\.venv\Scripts\Activate.ps1` in PowerShell. This example uses the [TestPyPI preview](https://test.pypi.org/project/venv-go/0.2.0/). Once the same release is available on PyPI, use `uv pip install --only-binary=:all: venv-go==0.2.0`. Keep the two indexes separate.
 
-Installing by name trusts the Python wheel. For a pinned installation, obtain [requirements.txt](https://github.com/Kerrigan29a/venv-recipes/blob/main/recipes/go/requirements.txt) from a reviewed commit matching this release. In the install command, replace `venv-go==0.1.0` with `--require-hashes -r requirements.txt` **before running any package code**.
+Installing by name trusts the Python wheel. For a pinned installation, obtain [requirements.txt](https://github.com/Kerrigan29a/venv-recipes/blob/main/recipes/go/requirements.txt) from a reviewed commit matching this release. In the install command, replace `venv-go==0.2.0` with `--require-hashes -r requirements.txt` **before running any package code**.
 
 ## Manage versions
 
@@ -52,7 +52,7 @@ Add `--archive PATH` to the first command for an offline install. `venv-go lock`
 To reconstruct the manager itself before installation, use a trusted generator and matching README with the downloaded wheel.
 
 ```sh
-venv-recipes verify-manager venv_go-0.1.0-py3-none-any.whl --manifest-sha256 833546fcb185b3b46c8eacd961763d73daa653877281aafd45fcff87493ed60b --readme recipes/go/README.md
+venv-recipes verify-manager venv_go-0.2.0-py3-none-any.whl --manifest-sha256 b68261357ea1c35412f341d8c2422f91bdbfcc2cbbfd0ffa2b20626d4c570b43 --readme recipes/go/README.md
 ```
 
 ## Platforms and downloads

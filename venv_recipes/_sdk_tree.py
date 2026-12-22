@@ -1,4 +1,4 @@
-"""Streaming, validated SDK members shared by bundled wheels and managers."""
+"""Stream and validate upstream archives for measurement and installation."""
 
 from __future__ import annotations
 
@@ -163,14 +163,13 @@ def write_tree(
     root: str,
     executables: dict[str, str],
     windows: bool,
-    prefix: str = "",
-) -> tuple[dict[str, bytes], dict[str, str], int, int]:
+) -> dict[str, str]:
     seen = set()
     directories: set[str] = set()
     leaves: set[str] = set()
     links = {}
     files = {}
-    licenses = {}
+    has_license = False
     for entry in entries:
         path = relative_path(root, entry.name)
         if windows:
@@ -197,14 +196,16 @@ def write_tree(
         assert entry.stream is not None
         executable = entry.executable or (windows and path.lower().endswith(".exe"))
         if path in ("LICENSE", "LICENSES", "PATENTS"):
-            licenses[path] = bounded(entry.stream, MIB)
-            sha = writer.add(prefix + path, licenses[path], executable)
+            license_data = bounded(entry.stream, MIB)
+            if path == "LICENSE":
+                has_license = bool(license_data)
+            sha = writer.add(path, license_data, executable)
         else:
-            sha = writer.add(prefix + path, entry.stream, executable)
+            sha = writer.add(path, entry.stream, executable)
         files[path] = (executable, sha)
 
-    # Wheel installers have no portable symlink support. Only copy files from
-    # inside this verified archive, and reject cycles, directories and escapes.
+    # Materialize internal links as regular files on every host. Reject
+    # cycles, directories and paths outside this verified archive.
     for path, target in links.items():
         chain = {path}
         while target in links:
@@ -215,10 +216,10 @@ def write_tree(
         if target not in files:
             raise ValueError(f"Missing SDK link target: {target}")
         executable, sha = files[target]
-        writer.copy(prefix + path, prefix + target, executable)
+        writer.copy(path, target, executable)
         files[path] = (executable, sha)
 
-    if not licenses.get("LICENSE"):
+    if not has_license:
         raise ValueError("Missing SDK license")
     commands = {}
     for cmd, exe in executables.items():
@@ -226,4 +227,4 @@ def write_tree(
         if path not in files or not files[path][0]:
             raise ValueError(f"Missing executable SDK command: {cmd}")
         commands[cmd] = files[path][1]
-    return licenses, commands, len(files), len(links)
+    return commands

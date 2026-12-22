@@ -3,7 +3,6 @@ from pathlib import Path
 
 from venv_recipes import BinaryTemplate, GitHubReleases
 from venv_recipes.loader import load
-from venv_recipes.platforms import is_windows
 
 
 class GitHubCLITests(unittest.TestCase):
@@ -12,7 +11,6 @@ class GitHubCLITests(unittest.TestCase):
         self.assertEqual(recipe.name, "venv-gh")
         self.assertFalse(recipe.local_only)
         manager = recipe.manager
-        assert manager
         self.assertEqual(
             manager.source,
             GitHubReleases("cli/cli", checksums="gh_{version}_checksums.txt"),
@@ -24,7 +22,7 @@ class GitHubCLITests(unittest.TestCase):
             self.assertIn("/releases/download/v3.2.1/gh_3.2.1_", target.url)
             layout = target.layout
             assert layout
-            if is_windows(tag):
+            if tag.startswith("win"):
                 self.assertEqual(layout.binary, "bin/gh.exe")
                 self.assertEqual(layout.license_file, "LICENSE")
             else:
@@ -36,7 +34,6 @@ class GitHubCLITests(unittest.TestCase):
                 self.assertEqual(layout.binary, root + "/bin/gh")
                 self.assertEqual(layout.license_file, root + "/LICENSE")
         runtime = recipe.runtime
-        assert runtime
         self.assertEqual(runtime.directories["GH_CONFIG_DIR"], "config/gh")
         self.assertEqual(runtime.variables["GH_TELEMETRY"], "disabled")
         self.assertIn("keychain", runtime.cleanup_notice)

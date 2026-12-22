@@ -22,10 +22,7 @@ class PluginTests(unittest.TestCase):
         recipe = load(Path(__file__).parent)
         self.assertFalse(recipe.local_only)
         manager = recipe.manager
-        assert manager is not None
         self.assertEqual(recipe.name, "venv-lean4")
-        self.assertEqual(recipe.wheel_version, "0.1.0")
-        self.assertFalse(recipe.targets)
         assert isinstance(manager.source, GitHubReleases)
         self.assertEqual(manager.source.repository, "leanprover/lean4")
         self.assertEqual(len(manager.targets), 5)
@@ -52,7 +49,6 @@ class PluginTests(unittest.TestCase):
         root = Path(__file__).parent
         recipe = load(root)
         manager = recipe.manager
-        assert manager is not None
         locks = root / "locks" / "4.37.1"
         self.assertEqual({p.stem for p in locks.glob("*.json")}, set(manager.targets))
         for tag in manager.targets:
