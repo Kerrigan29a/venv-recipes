@@ -18,7 +18,7 @@ uv pip install --only-binary=:all: "<package>==<version>"
 python -m pip install --only-binary=:all: "<package>==<version>"
 ```
 
-**TestPyPI** can have a preview while a new project is waiting for publication on PyPI. Confirm the release on [TestPyPI](https://test.pypi.org/) first. Install any dependencies listed in the recipe separately from PyPI, then install only the preview wheel.
+**TestPyPI** can have a preview while a new project is waiting for publication on PyPI. Confirm the release on [TestPyPI](https://test.pypi.org/) first. Install the dependencies listed in the recipe from PyPI. The 0.3.0 managers use `ansi-footer==0.5.0`. A recipe may also require a decoder. Then install only the preview wheel from TestPyPI.
 
 ```sh
 uv --no-config pip install --default-index https://test.pypi.org/simple/ --only-binary=:all: --no-deps "<package>==<version>"
@@ -40,6 +40,8 @@ The package version identifies the manager. Use its distribution name as a comma
 "<package>" check                # Check all files of the selected installation
 "<package>" use stable           # Update explicitly
 ```
+
+Downloads, extraction and file checks show progress on interactive standard error. Use `VENV_RECIPES_PROGRESS=plain` for a text counter or `VENV_RECIPES_PROGRESS=off` for silence. Redirecting standard error disables progress.
 
 These packages are unofficial. You can [verify the wheel before installing it](docs/security.md). A normal `pip` or `uv` install skips that comparison. Managers verify the archive SHA-256 before extraction. For repeatable installs, [keep an independently approved SDK lock](docs/security.md#verify-the-sdk).
 

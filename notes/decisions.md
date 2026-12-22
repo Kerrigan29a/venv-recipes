@@ -25,3 +25,11 @@ The [complexity review](complexity.md) led to a single manifest format and a sin
 The recipe contains the upstream repository, permitted redirects, per-host templates, command set, known naming exceptions, runtime settings and optional plugin. The engine owns release parsing, path validation, bounded transfers, hashing, activation and verification. Support another provider by adding a reviewed discovery and verification policy, with tests for that provider's release evidence. Avoid treating an arbitrary URL or script in release metadata as an instruction to fetch or run code.
 
 There are separate trust decisions for the manager wheel and the selected SDK. The first can be reviewed and reproduced before installation. The second can be pinned independently. A later upgrade of the Python package should never silently approve a new SDK. See [manager security](threat-model.md) for what an external lock adds.
+
+## 23 December 2026 — Progress and release evidence
+
+Managers starting with 0.3.0 declare `ansi-footer==0.5.0`. The reviewed wheel in [the renderer build](https://github.com/Kerrigan29a/py_ansi_footer/actions/runs/51192365581) has SHA-256 `82fb717142bc4ad11d7f0569b2e4f1ef34bd87f0658140f7b68d1b9188d09c42`. All 23 package files matched [the source revision](https://github.com/Kerrigan29a/py_ansi_footer/tree/6f2c35a21ad92098590a3d2cbf73929f9a81e9c5). The TestPyPI build `0.5.0.dev2` had the same package files apart from the development version string. Keep its distinct artifact out of stable requirements. Verify the public release against the reviewed bytes before staging the managers.
+
+The standalone requirements files also pin the [universal wcwidth 0.8.5 wheel](https://pypi.org/project/wcwidth/0.8.5/#files). It satisfies the renderer’s declared range and lets all supported platforms share one approved file. Normal installation by name can resolve another compatible version. The generator and verifier keep their independent dependency set.
+
+The [second complexity review](complexity-0.2.md) describes the checks retained during first launch, which choices stay with the generator and why verification retries should be independent of upload retries.

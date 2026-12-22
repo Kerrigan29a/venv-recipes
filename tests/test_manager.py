@@ -141,7 +141,8 @@ class ManagerTests(unittest.TestCase):
             prefix = "demo_manager-1.2.3.dist-info/"
             info = z.read(prefix + "METADATA").decode()
             self.assertIn("Project-URL: Upstream releases, " + RELEASE, info)
-            self.assertNotIn("Requires-Dist", info)
+            self.assertEqual(info.count("Requires-Dist:"), 1)
+            self.assertIn("Requires-Dist: ansi-footer==0.5.0\n", info)
             self.assertIn("Root-Is-Purelib: true", z.read(prefix + "WHEEL").decode())
             scripts = z.read(prefix + "entry_points.txt").decode()
             for name in ("tool", "other", PROJECT + "-clean", PROJECT):
@@ -391,14 +392,15 @@ class ManagerTests(unittest.TestCase):
                 )
         guard.validate(f"https://{CDN}/file?signature=temporary")
 
-    def test_interactive_progress_is_optional_and_never_uses_stdout(self) -> None:
+    def test_interactive_progress_is_automatic_and_never_uses_stdout(self) -> None:
         stream = Mock()
         with (
             patch("sys.stderr", stream),
             patch("venv_recipes._progress.import_module") as optional,
-            patch.dict(os.environ, TERM="xterm", VENV_RECIPES_PROGRESS="ansi-footer"),
+            patch.dict(os.environ, TERM="xterm"),
             redirect_stdout(io.StringIO()) as output,
         ):
+            os.environ.pop("VENV_RECIPES_PROGRESS", None)
             stream.isatty.return_value = False
             quiet = Progress()
             quiet.update("Connecting")
@@ -421,14 +423,13 @@ class ManagerTests(unittest.TestCase):
                     "Checking installed",
                 ):
                     self.assertIn(step, messages)
-            with patch("sys.version_info", (3, 12)):
-                footer = Progress()
-                footer.update("Downloading", 1, 2, "MiB")
-                footer.update("Checking")
-                footer.close()
-                optional.assert_called_once_with("ansi_footer")
-                optional.return_value.Footer.assert_called_once_with(stream=stream)
-                optional.return_value.Footer.return_value.finish.assert_called_once()
+            footer = Progress()
+            footer.update("Downloading", 1, 2, "MiB")
+            footer.update("Checking")
+            footer.close()
+            optional.assert_called_once_with("ansi_footer")
+            optional.return_value.Footer.assert_called_once_with(stream=stream)
+            optional.return_value.Footer.return_value.finish.assert_called_once()
             self.assertEqual(output.getvalue(), "")
 
     def test_presentation_failure_does_not_skip_integrity_checks(self) -> None:
@@ -624,6 +625,63 @@ class ManagerTests(unittest.TestCase):
                 network.return_value.open.call_args.args[0].full_url,
                 SOURCE.asset_url("2.0.0", "demo.tar.gz"),
             )
+
+    def test_first_launch_checks_once_and_cached_selection_reads_one_lock(self) -> None:
+        release = Release("1.2.3", False, {"demo.tar.gz": self.sha})
+        with (
+            patch.dict(os.environ, VENV_RECIPES_VERIFY_SDK="1"),
+            patch.object(GitHubReleases, "resolve", return_value=release),
+            patch(
+                "urllib.request.OpenerDirector.open",
+                return_value=addinfourl(io.BytesIO(self.data), Message(), URL, 200),
+            ),
+            patch(
+                "venv_recipes._selection.check_installation", wraps=check_installation
+            ) as verify,
+        ):
+            target = self.selection.launch_target("tool", Progress())
+            verify.assert_called_once()
+            self.assertIsNone(verify.call_args.args[2])
+            with patch.object(
+                Selection, "active", wraps=self.selection.active
+            ) as active:
+                self.assertEqual(
+                    self.selection.launch_target("tool", Progress()), target
+                )
+                active.assert_called_once()
+            self.assertEqual(verify.call_count, 2)
+            with patch.object(Selection, "read", wraps=self.selection.read) as read:
+                self.selection.use("1.2.3", Progress())
+                read.assert_called_once_with("1.2.3")
+
+    def test_unavailable_first_command_does_not_download_or_activate(self) -> None:
+        template = replace(self.template, commands_since={"other": "2.0.0"})
+        selection = replace(
+            self.selection, manager=replace(self.manager, targets={TAG: template})
+        )
+        release = Release("1.2.3", False, {"demo.tar.gz": self.sha})
+        with (
+            patch.object(GitHubReleases, "resolve", return_value=release),
+            patch("urllib.request.build_opener", side_effect=AssertionError),
+            self.assertRaisesRegex(ValueError, "unavailable"),
+        ):
+            selection.launch_target("other", Progress())
+        self.assertIsNone(selection.active())
+        self.assertEqual(selection.installed(), [])
+
+    def test_another_installer_won_the_first_launch_race(self) -> None:
+        self.selection.use("1.2.3", Progress(), locked=self.target, archive=self.file)
+        tree = self.selection.folder(self.target)
+        for path, strict in (("lib/runtime", "1"), ("bin/tool", "0")):
+            with (
+                self.subTest(path=path),
+                patch.dict(os.environ, VENV_RECIPES_VERIFY_SDK=strict),
+                patch.object(Selection, "active", side_effect=[None, "1.2.3"]),
+                patch.object(GitHubReleases, "resolve", side_effect=AssertionError),
+                self.assertRaisesRegex(ValueError, "changed|differ"),
+            ):
+                (tree / path).write_bytes(b"Modified")
+                self.selection.launch_target("tool", Progress())
 
     def test_list_prereleases_unavailable_assets_and_unhashed_versions(self) -> None:
         available = Release("2.1.0", False, {"demo.tar.gz": self.sha})

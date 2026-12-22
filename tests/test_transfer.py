@@ -8,10 +8,11 @@ import urllib.error
 from email.message import Message
 from email.utils import formatdate
 from http.client import HTTPMessage
-from unittest.mock import call, patch
+from unittest.mock import Mock, call, patch
 from urllib.request import Request
 from urllib.response import addinfourl
 
+from venv_recipes._progress import Progress
 from venv_recipes._transfer import Redirects, download
 from venv_recipes.wheel import digest
 
@@ -65,6 +66,28 @@ class TransferTests(unittest.TestCase):
         for request, start in zip(requests[1:], [3, 7], strict=True):
             self.assertEqual(request.get_header("Range"), f"bytes={start}-")
             self.assertEqual(request.get_header("If-range"), '"upstream"')
+
+    def test_progress_uses_absolute_offsets_and_rechecks_the_whole_archive(
+        self,
+    ) -> None:
+        progress = Mock(spec=Progress)
+        progress.enabled = True
+        self.open.side_effect = [
+            response(DATA[:3], Content_Length="10"),
+            response(DATA[3:], 206, Content_Range="bytes 3-9/10"),
+        ]
+        download(URL, digest(DATA), self.dest, 32, self.guard, 120, progress)
+        progress.update.assert_has_calls(
+            [
+                call("Downloading SDK", 0, 10, "bytes"),
+                call("Downloading SDK", 3, 10, "bytes"),
+                call("Retrying in 1s"),
+                call("Resuming SDK download", 3, 10, "bytes"),
+                call("Resuming SDK download", 10, 10, "bytes"),
+                call("Checking archive SHA-256", 0, 10, "bytes"),
+                call("Checking archive SHA-256", 10, 10, "bytes"),
+            ]
+        )
 
     def test_weak_etag_is_never_an_if_range_validator(self) -> None:
         self.receive(

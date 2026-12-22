@@ -7,9 +7,13 @@ To set up another repository or use per-project Trusted Publishing, follow [Run 
 ## Prepare the pull request
 
 1. Edit the manager in `recipes/<directory>/`. The package README, launcher code and optional plugin are part of the wheel. A new upstream release following the same policy needs no package update.
-2. Run the [release checklist](recipes.md#release-checklist). For changed manager bytes, set a new version or increment `revision`. For example, `revision=1` makes `1.2.3.post1`. Update the manifest digest in the README, build the manager offline and review the SHA-256 in the adjacent `requirements.txt`. Set `local_only=True` to keep a manager out of both indexes.
+2. Run the [release checklist](recipes.md#release-checklist). For changed manager bytes, set a new version or increment `revision`. For example, `revision=1` makes `1.2.3.post1`. Set `local_only=True` to keep a manager out of both indexes. For a public release, run `python -m scripts.review` in the trusted checkout. It prints a unified diff and exits with status 1 when changes are needed. It updates examples in memory before computing the proposed wheel digest. Review the diff, reproduce the wheel independently, then record the approved values. The command never writes files or contacts an index.
 3. Before merge and on the resulting push, the [planner](../scripts/release.py) rebuilds the eligible catalog offline. It reads the approved pins at the base commit as data. It skips identical releases, including comment-only edits and directory renames. A changed wheel with the same version or a missing approval stops publication. The error lists affected managers. A shared runtime change can require several deliberate version updates.
 4. Review the pull request and merge it. Follow **Actions → Check and publish changed recipes**. Deleting a recipe leaves published versions in place. Keep the [reviewed source revision](development.md#reproduce-earlier-manager-builds) with each release.
+
+The catalog tests check the install and verification examples, catalog links and wheel pins together. Every public recipe needs an adjacent `requirements.txt` with hashes for its dependencies, including the decoder versions and Python markers declared by its wheel. Review those hashes independently. The checks also compare the generated commands across packages, including manager and cleanup names. On a conflict, choose distinct command names before release. Packages outside this catalog may still install conflicting commands.
+
+**Check for pending promotions before merging a shared runtime update.** Promotion rebuilds the exact version on `main`. Once another version replaces it, the old TestPyPI release is still available but the normal promotion command can only promote the current version.
 
 ## What triggers a release
 
@@ -47,7 +51,9 @@ The plan carries one recipe, distribution name and version per candidate. Each c
 
 ## Recover a partial release
 
-If some projects succeeded and others failed, **re-run all jobs on the original release run**. Each manager is checked separately. An exact match on TestPyPI avoids repeat downloads of upstream archives. Only a missing release is uploaded. An unexpected file, a yanked file or a different digest stops that distribution. Investigate discrepancies before making a new revision. A failed readback cannot undo a public upload.
+If only `verify-testpypi` or `verify-pypi` failed, first inspect the corresponding index. Compare the filename and SHA-256 to the approved requirement. Confirmation retries absent records and transient failures with bounded waits. A conflicting file or hash stops immediately. Once the expected file is visible, **re-run the failed verification job**. This repeats the read and can unblock downstream jobs, including production publication for an authorized release. Verify the original destination first. A TestPyPI-only run remains TestPyPI-only.
+
+If a build failed, an artifact is missing or the actual upload needs to be retried, **re-run all jobs on the original release run** after resolving the cause. Each manager is checked separately. An exact match on TestPyPI avoids repeat downloads of upstream archives. Only a missing release is uploaded. An unexpected file, a yanked file or a different digest stops that distribution. Investigate discrepancies before making a new revision. A failed readback cannot undo a public upload.
 
 If a token is missing, check the [environment secret names](own-catalog.md#account-tokens) and the [named secrets passed to the reusable workflow](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#passing-inputs-and-secrets-to-a-reusable-workflow). The caller must pass each name even when the value exists only in the upload environment. Keep the two tokens in their respective environments.
 

@@ -116,9 +116,12 @@ class RecipeTests(unittest.TestCase):
 
     def test_extra_archive_is_available_offline_without_overwriting(self) -> None:
         selector = "freebsd-amd64"
-        self.write(
-            replace(PACKAGE, manager=replace(MANAGER, archives={selector: TEMPLATE}))
+        extra = replace(
+            PACKAGE, manager=replace(MANAGER, archives={selector: TEMPLATE})
         )
+        self.assertEqual(manifest(extra), manifest(PACKAGE))
+        self.assertEqual(render_manager(extra), render_manager(PACKAGE))
+        self.write(extra)
         listing = self.cli("targets")
         self.assertIn(selector, listing)
         self.assertIn(TAG, listing)

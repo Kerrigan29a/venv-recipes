@@ -40,6 +40,8 @@ Use fresh output directories for integration tests. A build intentionally refuse
 
 Use the **reviewed Git revision for the release**. It fixes the entire generator, the Python runtime copied into the manager, the recipe, README, plugin and approved hash. Keep the revision with the release record. Unpack it in a separate directory and run its own build and verification instructions. No archived Python templates or runtime selection by feature are needed in the current generator.
 
+The [0.2.0 catalog snapshot](https://github.com/Kerrigan29a/venv-recipes/tree/9b724bc497aef9ee7116e9111e59a343739abdc0) reproduces the four manager wheels before the default progress dependency. Use its own README files and approved hashes.
+
 The [0.1.0 catalog snapshot](https://github.com/Kerrigan29a/venv-recipes/tree/71525c149a7469259f235c3ebb3d0a2a2ada0fd5) reproduces the four original TestPyPI wheels. Its build command used an explicit manager switch. Its [recipe guide](https://github.com/Kerrigan29a/venv-recipes/blob/71525c149a7469259f235c3ebb3d0a2a2ada0fd5/docs/recipes.md#build-the-manager) and requirements files belong together. The current generator accepts the current manifest format only. Never use a candidate wheel as a source of trusted runtime code.
 
 A shared runtime edit can change every wheel, even when a recipe and its manifest are unchanged. Compare the rebuilt bytes with the base commit and record a new manager version or packaging revision and hash for each changed release. A documentation edit outside the wheel has no such effect. See [release planning](publishing.md#prepare-the-pull-request).

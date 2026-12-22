@@ -15,11 +15,23 @@ The `--requirements` option on `verify-manager` records the approved wheel hash 
 
 ### Install from an approved lock
 
-Use a new private environment. Obtain `recipes/<project>/requirements.txt` from a reviewed Git commit, independently of the wheel. Inspect the file before use. It should contain an exact package version and wheel digest, plus any required decoder versions, environment markers and hashes. Keep it with your project. Python 3.14+ builds with `compression.zstd` avoid an external Zstandard decoder.
+Use a new private environment. Obtain `recipes/<project>/requirements.txt` from a reviewed Git commit, independently of the wheel. Inspect the file before use. It should contain an exact package version and wheel digest, plus reviewed versions, environment markers and hashes for `ansi-footer`, its `wcwidth` dependency and any required decoder. Keep it with your project. Python 3.14+ builds with `compression.zstd` avoid an external Zstandard decoder.
 
 ```bash
 uv --no-config --no-cache pip install --python .venv/bin/python \
   --only-binary=:all: --require-hashes -r "$APPROVED_REQUIREMENTS"
+```
+
+For a **TestPyPI-only preview**, split the reviewed requirements after the first line. Keep each decoder entry together with all its continuation lines. Install the dependencies from PyPI, then request the single manager from TestPyPI. The following commands assume a fresh activated environment and no additional indexes configured.
+
+```bash
+head -n 1 "$APPROVED_REQUIREMENTS" > manager.txt
+tail -n +2 "$APPROVED_REQUIREMENTS" > dependencies.txt
+uv --no-config pip install --default-index https://pypi.org/simple/ \
+  --only-binary=:all: --require-hashes -r dependencies.txt
+uv --no-config pip install --default-index https://test.pypi.org/simple/ \
+  --only-binary=:all: --no-deps --require-hashes -r manager.txt
+uv --no-config pip check
 ```
 
 Pinning the version alone leaves the installer free to select any eligible file for that version. Hash checking restricts it to the approved bytes. Both the lock and the installer matter. A compromised Git revision could authorize a harmful wheel. An existing environment can already contain modified files.
@@ -34,7 +46,7 @@ Use the exact reviewed generator revision corresponding to the package. Obtain t
   --requirements verified.txt
 ```
 
-Use the [matching source revision](development.md#reproduce-earlier-manager-builds). The verifier treats the wheel as data. It checks the manifest digest and plugin bytes, regenerates the launcher, dependencies and entry points from trusted code and compares the entire wheel byte for byte. It rejects extra files even if the internal inventory agrees with them. No SDK, network or recipe execution is needed. Compare the returned wheel digest with the approved lock. The generated `verified.txt` covers the local wheel only. Include separately approved hashes for any decoder dependencies.
+Use the [matching source revision](development.md#reproduce-earlier-manager-builds). The verifier treats the wheel as data. It checks the manifest digest and plugin bytes, regenerates the launcher, dependencies and entry points from trusted code and compares the entire wheel byte for byte. It rejects extra files even if the internal inventory agrees with them. No SDK, network or recipe execution is needed. Compare the returned wheel digest with the approved lock. The generated `verified.txt` covers the local wheel only. Include separately approved hashes for the display and decoder dependencies.
 
 ## Verify the SDK
 
@@ -80,7 +92,7 @@ Every launch compares the receipt to the local lock and rehashes the requested e
 
 ## Install the approved file
 
-Use a new private environment and a trusted, already installed Python. This example uses a local requirements file containing just the approved wheel and its SHA-256. Install any required decoder separately from an approved source.
+Use a new private environment and a trusted, already installed Python. This example uses a local requirements file containing just the approved wheel and its SHA-256. Install the display dependencies and any required decoder separately from approved sources before using the manager.
 
 ```bash
 set -eu

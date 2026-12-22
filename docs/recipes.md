@@ -68,13 +68,13 @@ venv-recipes manager-hash recipes/demo
 venv-recipes build recipes/demo --out-dir dist/new
 ```
 
-Commit an adjacent `requirements.txt`. Its first line must be `venv-demo==0.1.0 --hash=sha256:<wheel-digest>`. Use the printed wheel SHA-256 after reproducing the wheel independently. Pin decoder versions and include approved hashes of their supported wheels on subsequent lines. Keep this file outside the wheel to avoid a circular hash. Update it when any wheel input changes. PR tests rebuild each public manager and check the first line. The publication workflow checks the digest again before uploading.
+Commit an adjacent `requirements.txt`. Its first line must be `venv-demo==0.1.0 --hash=sha256:<wheel-digest>`. Use the printed wheel SHA-256 after reproducing the wheel independently. On subsequent lines include the reviewed pins for `ansi-footer`, `wcwidth` and any required decoder, with environment markers and approved wheel hashes. Keep this file outside the wheel to avoid a circular hash. Include an exact install example, the verification command with a wheel filename and manifest digest, and a row in the [catalog](../recipes/README.md). Run `python -m scripts.review` to see the proposed updates together. The [release guide](publishing.md#prepare-the-pull-request) describes the checks.
 
 The public release contains one `py3-none-any` wheel. For a new release, CI resolves the current stable version once, checks the archive SHA-256 for each declared platform and measures the extracted contents without executing them. That exercise tests the policy against current release data. Future downloads are verified separately. See [SDK locks](security.md#verify-the-sdk).
 
 ## Upstream archives
 
-Declare an upstream archive for each distinct OS and CPU build. When a producer offers several formats of the same build, choose one with good verification evidence and a suitable download size. `Manager.targets` holds automatically selected hosts. Put other supported archive layouts in `Manager.archives` using selectors such as `freebsd-amd64`. Those are available by explicit request. Only managed targets get launchers.
+Declare an upstream archive for each distinct OS and CPU build. When a producer offers several formats of the same build, choose one with good verification evidence and a suitable download size. `Manager.targets` holds automatically selected hosts. Put other supported archive layouts in `Manager.archives` using selectors such as `freebsd-amd64`. Those are available by explicit request. Only managed targets get launchers. Additional archive selectors stay in the reviewed recipe. They remain available to `targets`, `fetch` and `sdk-lock`, and are excluded from both the installed manager and its manifest. Keep counts of extra archives in the catalog so changing them leaves package metadata alone.
 
 ```bash
 venv-recipes targets recipes/demo
@@ -86,7 +86,13 @@ venv-recipes fetch recipes/demo --platform linux_x86_64 \
 
 ZIP and tar.gz use the standard library. To measure a tar.zst archive on Python 3.11–3.13, install the generator's `zstd` extra. Python 3.14+ uses `compression.zstd` when available. Generated managers declare the required decoder in their own metadata. [Additional formats](development.md#adding-an-archive-format) can use third-party dependencies.
 
-Interactive progress goes to standard error. Use `VENV_RECIPES_PROGRESS=off` to silence it. On Python 3.12+ with an independently installed and trusted `ansi_footer` module, `VENV_RECIPES_PROGRESS=ansi-footer` enables a live footer. This setting opts into running that module. The manager never installs a renderer and uses plain progress when it is absent. Redirected streams receive no progress output.
+## Interactive progress
+
+Managers install `ansi-footer==0.5.0` on Python 3.9 and newer. Each phase uses one line on interactive standard error. Transfers and SHA-256 checks report bytes or MiB. Resumed downloads start at the existing offset. A known file count gives a progress bar during full verification. Extraction counts files as they arrive, without an extra scan. A quick check of a single executable generally finishes before the renderer loads.
+
+Set `VENV_RECIPES_PROGRESS=plain` for a text counter or `VENV_RECIPES_PROGRESS=off` for silence. Missing renderer support falls back to text. A redirected standard error or `TERM=dumb` disables progress. JSON and other command results go to standard output. Presentation failures never authorize downloaded bytes or change verification results.
+
+The independent generator has no display dependency. Its `fetch`, `sdk-lock`, `snapshot` and `audit` commands default to plain progress. To use the footer there, install the reviewed renderer in the generator environment and set `VENV_RECIPES_PROGRESS=ansi-footer`. The generator never loads packages from the environment under inspection.
 
 ## Runtime settings
 

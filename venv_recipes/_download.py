@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 
 from ._binary import BinaryLayout, selected_entries
 from ._parallel import ordered_map, worker_count
-from ._progress import Progress
+from ._progress import Progress, byte_counter
 from ._sdk_tree import (
     MAX_ENTRIES,
     MAX_SDK,
@@ -135,16 +135,10 @@ def receive(
         raise ValueError("Expected a regular SDK archive")
     with source.open("rb") as stream:
         length = os.fstat(stream.fileno()).st_size
-        total = (length + MIB - 1) // MIB
-
-        def update(size: int) -> None:
-            if progress is not None:
-                done = total if size == length else size // MIB
-                progress.update("Reading SDK archive", done, total, "MiB")
-
-        sha, _ = copy_hash(stream, dest, MAX_SDK, update)
-    if progress is not None:
-        progress.update("Checking archive SHA-256")
+        report = byte_counter(
+            progress, "Reading SDK archive and checking SHA-256", length
+        )
+        sha, _ = copy_hash(stream, dest, MAX_SDK, report)
     if sha.hex() != target.sha256:
         raise ValueError("SDK archive SHA-256 mismatch")
     dest.seek(0)
@@ -173,6 +167,9 @@ class Inventory:
         self.total = 0
         self.hashes: dict[str, str] = {}
         self.sizes: dict[str, int] = {}
+        self.phase = "Extracting SDK" if root else "Measuring SDK"
+        if progress is not None:
+            progress.update(self.phase, unit="files")
 
     def add(self, path: str, source: Reader | bytes, executable: bool) -> str:
         if isinstance(source, bytes):
@@ -192,7 +189,7 @@ class Inventory:
         mode = "x" if executable and not self.windows else "-"
         self.hashes[unicodedata.normalize("NFC", path)] = mode + sha.hex()
         if self.progress is not None:
-            self.progress.update("Extracting SDK", len(self.hashes), unit="files")
+            self.progress.update(self.phase, len(self.hashes), unit="files")
         return sha.hex()
 
     def copy(self, path: str, target: str, executable: bool) -> None:
@@ -301,9 +298,10 @@ def _archive(
             # Recheck the file before any offline reuse, regardless of its name.
             complete = False
             if handle.st_size:
-                if progress is not None:
-                    progress.update("Checking cached archive SHA-256")
-                sha, _ = copy_hash(partial, None, MAX_SDK)
+                report = byte_counter(
+                    progress, "Checking cached archive SHA-256", handle.st_size
+                )
+                sha, _ = copy_hash(partial, None, MAX_SDK, report)
                 partial.seek(0)
                 complete = sha.hex() == target.sha256
             if not complete:
@@ -382,12 +380,20 @@ def check_installation(
             raise ValueError(f"Missing SDK command: {name}")
         if command is not None:
             with path.open("rb") as stream:
-                sha, _ = copy_hash(stream, None, MAX_TREE)
+                report = byte_counter(
+                    progress,
+                    "Checking executable SHA-256",
+                    os.fstat(stream.fileno()).st_size,
+                    defer=True,
+                )
+                sha, _ = copy_hash(stream, None, MAX_TREE, report)
             if sha.hex() != commands[name]:
                 raise ValueError(f"SDK command changed: {name}")
             return
     hashes: dict[str, str] = {}
     jobs = worker_count(workers)
+    if progress is not None:
+        progress.update("Checking installed SDK", 0, info["files"], "files")
     for path, mode, sha_hex in ordered_map(
         _hash_file, installed_paths(private(directory)), jobs
     ):

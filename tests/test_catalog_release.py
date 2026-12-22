@@ -4,6 +4,7 @@ import io
 import json
 import os
 import shutil
+import ssl
 import subprocess
 import tempfile
 import textwrap
@@ -218,6 +219,42 @@ class CatalogReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Conflicting"):
                 catalog.confirm("pypi", *PLAN, self.sha)
             self.assertEqual(index.call_args_list, [self.production])
+
+    def test_slow_visibility_has_a_bounded_retry_window(self) -> None:
+        elapsed = 0.0
+        checks: list[float] = []
+
+        def wait(seconds: float) -> None:
+            nonlocal elapsed
+            elapsed += seconds
+
+        def visible(*args: str) -> str | None:
+            checks.append(elapsed)
+            return self.sha if elapsed >= 75 else None
+
+        with (
+            patch("time.monotonic", side_effect=lambda: elapsed),
+            patch("time.sleep", side_effect=wait),
+            patch.object(catalog, "published", side_effect=visible) as index,
+        ):
+            catalog.confirm("testpypi", *PLAN, self.sha)
+            self.assertEqual(checks, [0, 2, 6, 14, 30, 60, 90])
+            index.reset_mock()
+            elapsed = 0.0
+            index.side_effect = lambda *args: wait(catalog.REQUEST_TIMEOUT)
+            with self.assertRaisesRegex(RuntimeError, "verification job"):
+                catalog.confirm("testpypi", *PLAN, self.sha)
+            self.assertLessEqual(elapsed, catalog.CONFIRM_BUDGET)
+            self.assertLess(index.call_count, len(catalog.DELAYS))
+
+    def test_readback_does_not_retry_certificate_errors(self) -> None:
+        error = urllib.error.URLError(ssl.SSLCertVerificationError("Bad certificate"))
+        with (
+            patch.object(catalog, "published", side_effect=error) as index,
+            self.assertRaises(urllib.error.URLError),
+        ):
+            catalog.confirm("testpypi", *PLAN, self.sha)
+        index.assert_called_once()
 
 
 class PublishingCredentialsTests(unittest.TestCase):

@@ -6,10 +6,9 @@ import unittest
 from importlib import import_module
 from pathlib import Path
 
+from scripts.review import review
 from venv_recipes._runtime import Launcher
 from venv_recipes.loader import load
-from venv_recipes.manager import manifest, render_manager
-from venv_recipes.wheel import digest
 
 RECIPES = Path(__file__).resolve().parents[1] / "recipes"
 
@@ -24,6 +23,10 @@ def load_tests(
 
 
 class CatalogTests(unittest.TestCase):
+    def test_release_examples_commands_and_pins(self) -> None:
+        diff = review(RECIPES)
+        self.assertFalse(diff, diff)
+
     def test_reference_locks_match_their_recipe_and_path(self) -> None:
         for path in sorted(RECIPES.glob("*/locks/*/*.json")):
             with self.subTest(lock=path.relative_to(RECIPES)):
@@ -49,20 +52,6 @@ class CatalogTests(unittest.TestCase):
                 tempfile.TemporaryDirectory() as tmp,
             ):
                 package = load(path)
-                self.assertIn(
-                    f"--manifest-sha256 {digest(manifest(package))}",
-                    package.readme or "",
-                )
-                if not package.local_only:
-                    _, wheel = render_manager(package)
-                    lock = path.with_name("requirements.txt")
-                    self.assertFalse(lock.is_symlink())
-                    with lock.open(encoding="utf-8") as pins:
-                        self.assertEqual(
-                            pins.readline().rstrip("\n"),
-                            f"{package.name}=={package.wheel_version} "
-                            f"--hash=sha256:{digest(wheel)}",
-                        )
                 runtime = package.runtime
                 launcher = Launcher.from_settings(
                     package.name,
