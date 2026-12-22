@@ -3,7 +3,7 @@
 The runtime puts external editor drafts in the environment.
 """
 
-from wheel_recipes import Asset, Package, Pin
+from wheel_recipes import Asset, Package, Pin, Runtime
 
 version = "2.0.2"
 base = f"https://github.com/charmbracelet/gum/releases/download/v{version}"
@@ -20,8 +20,8 @@ def gum(target: str) -> Asset:
 recipe = Package(
     name="local-gum",
     version=version,
-    revision=2,
-    runtime="gum",
+    revision=3,
+    runtime=Runtime(),
     license="MIT",
     checksums=Pin(
         f"{base}/checksums.txt",

@@ -1,28 +1,41 @@
 """Generate fixed, reproducible launchers and package descriptions."""
 
+import json
 from pathlib import Path
 
 from . import SDK, Package
 
 
+def module_name(name: str) -> str:
+    return "_wheel_recipes_" + name.replace("-", "_")
+
+
 def runtime_files(package: Package, tag: str, info: str) -> dict[str, bytes]:
-    profile = package.runtime
-    if profile is None:
+    runtime = package.runtime
+    if runtime is None:
         return {}
     target = package.targets[tag]
     commands = target.commands if isinstance(target, SDK) else (target.command,)
-    module = "_wheel_recipes_" + package.name.replace("-", "_")
+    module = module_name(package.name)
     source = Path(__file__).with_name("_runtime.py").read_text(encoding="utf-8")
+    settings = json.dumps(runtime.settings(), sort_keys=True, separators=(",", ":"))
+    source += (
+        f"\n\n_launcher = Launcher.from_settings({package.name!r}, "
+        f"{settings!r}, {runtime.plugin is not None})\n"
+    )
     entries = ["[console_scripts]"]
     for i, command in enumerate(commands):
         entries.append(f"{command.removesuffix('.exe')} = {module}:run_{i}")
-        source += f"\n\ndef run_{i}():\n    return launch({package.name!r}, {profile!r}, {command!r})\n"
+        source += f"\n\ndef run_{i}():\n    return _launcher.launch({command!r})\n"
     entries.append(f"{package.name}-clean = {module}:cleanup")
-    source += f"\n\ndef cleanup():\n    clean({package.name!r}, {profile!r})\n"
-    return {
-        module + ".py": source.encode(),
+    source += "\n\ndef cleanup():\n    _launcher.clean()\n"
+    files = {
+        module + "/__init__.py": source.encode(),
         info + "/entry_points.txt": ("\n".join(entries) + "\n").encode(),
     }
+    if runtime.plugin is not None:
+        files[module + "/plugin.py"] = runtime.plugin.encode()
+    return files
 
 
 def description(package: Package) -> str:

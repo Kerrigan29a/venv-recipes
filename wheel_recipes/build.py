@@ -89,7 +89,7 @@ def render(
         else None,
     }
     if package.runtime:
-        manifest.update(schema=3, runtime=package.runtime)
+        manifest.update(schema=5, runtime=package.runtime.manifest())
     if package.readme is not None:
         manifest["readme"] = package.readme
     metadata = (

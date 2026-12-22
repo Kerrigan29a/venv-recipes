@@ -10,16 +10,19 @@ Use a reviewed copy of [Wheel Recipes](https://github.com/Kerrigan29a/pypi_tools
 
 ```bash
 python3.14 -m wheel_recipes build recipes/go --platform macosx_13_0_x86_64 --out-dir dist/new
-wheel=dist/new/local_go-1.27.5.post2-py3-none-macosx_13_0_x86_64.whl
+wheel=dist/new/local_go-1.27.5.post3-py3-none-macosx_13_0_x86_64.whl
 ```
 
 Add `--from-dir inputs` to reuse local originals with their exact filenames. For the [optional verification](https://github.com/Kerrigan29a/pypi_tools/blob/main/docs/security.md), obtain the original archive independently and put it in `inputs/`. Check the tar.gz digest against the [Go download catalog](https://go.dev/dl/?mode=json&include=all).
 
+The runtime digest below covers the distribution name, launcher settings and any plugin source. Get it from an independently reviewed copy of this recipe before trusting a downloaded wheel.
+
 ```bash
 python3.14 -m wheel_recipes verify "$wheel" \
   --archive inputs/go1.27.5.darwin-amd64.tar.gz \
+  --runtime-sha256 9523b6879ea992b1b2b72a86c951fae226bcaa867eecbad91ba627af7c587df5 \
   --readme recipes/go/README.md \
-  --sdk go --sha256 830cfc7aa9cac957f03908131bee2a0e0e5d5b22f1596e2b5dcdd8740e1ee597 \
+  --sdk go,gofmt --sha256 830cfc7aa9cac957f03908131bee2a0e0e5d5b22f1596e2b5dcdd8740e1ee597 \
   --requirements dist/new/go-verified.txt
 
 uv --offline --no-cache --no-python-downloads venv --python python3.14 .venv-go

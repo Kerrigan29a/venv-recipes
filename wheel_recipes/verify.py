@@ -8,8 +8,9 @@ import zipfile
 from pathlib import Path
 from typing import IO, Any
 
-from . import SDK, Asset, LicenseSection, Package, Pin, filename, require
+from . import SDK, Asset, LicenseSection, Package, Pin, Runtime, filename, require
 from .build import render
+from .runtime import module_name
 from .sdk import MAX_ENTRIES, MAX_OUTPUT, copy_hash, render_sdk
 from .sources import (
     MAX_ARCHIVE,
@@ -70,15 +71,14 @@ def verify_signature(
 
 
 def read_evidence(
-    stream: IO[bytes], stem: str, limit: int = 10
-) -> tuple[dict[str, Any], bytes | None, bytes | None]:
+    stream: IO[bytes], stem: str, runtime_sha256: str | None, limit: int = 11
+) -> tuple[dict[str, Any], bytes | None, bytes | None, Runtime | None]:
     with zipfile.ZipFile(stream) as z:
         names = z.namelist()
         if len(names) > limit or len(names) != len(set(names)):
             raise ValueError("Unexpected or duplicate wheel entries")
 
-        def read(name: str) -> bytes | None:
-            path = f"{stem}.dist-info/{name}"
+        def read(path: str) -> bytes | None:
             if path not in names:
                 return None
             info = z.getinfo(path)
@@ -89,33 +89,69 @@ def read_evidence(
                 raise ValueError("Unexpected evidence format")
             return z.read(info)
 
-        raw = read("upstream.json")
+        info = f"{stem}.dist-info/"
+        raw = read(info + "upstream.json")
         if not raw:
             raise ValueError("Missing upstream.json")
         doc = json.loads(raw)
         if not isinstance(doc, dict):
             raise ValueError("Invalid upstream.json")
-        return doc, read("upstream.sha256"), read("upstream.sigstore.json")
+        runtime = None
+        if "runtime" in doc:
+            if runtime_sha256 is None:
+                raise ValueError("A launcher requires an independent --runtime-sha256")
+            require("[0-9a-f]{64}", runtime_sha256, "runtime SHA-256")
+            name = doc["package"]
+            require(r"[a-z0-9]+(-[a-z0-9]+)*", name, "distribution name")
+            settings = doc["runtime"]
+            if not isinstance(settings, dict) or "plugin" in settings:
+                raise ValueError("Invalid runtime declaration")
+            # Treat the plugin as inert bytes. Never import or parse Python here.
+            plugin = None
+            plugin_hash = settings.pop("plugin_sha256")
+            if plugin_hash is not None:
+                source = read(module_name(name) + "/plugin.py")
+                if source is None:
+                    raise ValueError("Missing runtime plugin")
+                check(source, plugin_hash, "plugin.py")
+                plugin = source.decode("utf-8")
+            runtime = Runtime(**settings, plugin=plugin)
+            if runtime.digest(name) != runtime_sha256:
+                raise ValueError("Runtime differs from the external reference")
+        elif runtime_sha256 is not None:
+            raise ValueError("Expected a runtime declaration")
+        return (
+            doc,
+            read(info + "upstream.sha256"),
+            read(info + "upstream.sigstore.json"),
+            runtime,
+        )
 
 
 def verify_sdk(
     wheel: Path,
     archive: Path,
     stem: str,
-    profile: str,
+    commands: tuple[str, ...],
     sha256: str | None,
     readme: str | None,
+    runtime_sha256: str | None,
 ) -> str:
     if not sha256:
         raise ValueError("SDK verification requires --sha256")
     with wheel.open("rb") as f:
         actual, _ = copy_hash(f, None, MAX_OUTPUT)
-        doc, _, _ = read_evidence(f, stem, MAX_ENTRIES + 20)
-    if doc["schema"] not in (2, 4):
-        raise ValueError("Expected SDK wheel")
-    sdk = SDK(**doc["sdk"])
-    if sdk.profile != profile or filename(sdk.url) != archive.name:
-        raise ValueError("SDK profile or archive filename mismatch")
+        doc, _, _, runtime = read_evidence(f, stem, runtime_sha256, MAX_ENTRIES + 20)
+    if doc["schema"] != 6:
+        raise ValueError(
+            "Expected SDK schema 6. Use the original verifier for older wheels."
+        )
+    source = doc["sdk"]
+    if source["commands"] != list(commands):
+        raise ValueError("SDK command list mismatch")
+    sdk = SDK(source["url"], source["root"], commands, source["sha256"])
+    if filename(sdk.url) != archive.name:
+        raise ValueError("Archive filename mismatch")
     if sdk.sha256 != sha256:
         raise ValueError("SDK SHA-256 differs from the external reference")
     tag = doc["platform"]
@@ -126,7 +162,7 @@ def verify_sdk(
         {tag: sdk},
         revision=doc["revision"],
         readme=readme if readme is not None else doc.get("readme"),
-        runtime=doc["runtime"] if doc["schema"] == 4 else None,
+        runtime=runtime,
     )
     with tempfile.TemporaryFile() as output:
         name, expected = render_sdk(package, tag, archive.parent, output)
@@ -140,8 +176,9 @@ def verify(
     archive: Path,
     binary: str | None = None,
     *,
-    sdk: str | None = None,
+    sdk: tuple[str, ...] | None = None,
     readme: str | None = None,
+    runtime_sha256: str | None = None,
     sha256: str | None = None,
     checksums: Path | None = None,
     identity: str | None = None,
@@ -158,10 +195,12 @@ def verify(
     if not sep or not wheel.name.endswith(".whl"):
         raise ValueError("Invalid wheel filename")
     if sdk is not None:
-        return verify_sdk(wheel, archive, stem, sdk, sha256, readme)
+        return verify_sdk(wheel, archive, stem, sdk, sha256, readme, runtime_sha256)
     data = local(wheel, MAX_WHEEL)
-    doc, sums, signature = read_evidence(io.BytesIO(data), stem)
-    if doc["schema"] not in (1, 3):
+    doc, sums, signature, runtime = read_evidence(
+        io.BytesIO(data), stem, runtime_sha256
+    )
+    if doc["schema"] != (5 if runtime else 1):
         raise ValueError("Unknown schema")
     if binary is None or doc["binary"]["member"] != binary:
         raise ValueError("Unexpected executable path")
@@ -187,7 +226,7 @@ def verify(
         signature=Pin(**doc["signature"]) if doc["signature"] else None,
         revision=doc["revision"],
         readme=readme if readme is not None else doc.get("readme"),
-        runtime=doc["runtime"] if doc["schema"] == 3 else None,
+        runtime=runtime,
     )
     if identity is not None:
         if not identity or not release:

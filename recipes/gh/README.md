@@ -2,7 +2,7 @@
 
 Unofficial redistribution of GitHub CLI 2.108.0 for macOS, Linux and Windows on Intel and ARM64. A normal pip or uv installation skips upstream verification.
 
-The [official release](https://github.com/cli/cli/releases/tag/v2.108.0) provides ZIP and tar.gz archives. The recipe pins the upstream checksum list. Review the [independent provenance example](https://github.com/Kerrigan29a/pypi_tools/blob/main/examples/README.md) to compare release attestations and command bytes.
+The [official release](https://github.com/cli/cli/releases/tag/v2.108.0) provides ZIP and tar.gz archives. The recipe pins the upstream checksum list. Review the [independent provenance example](https://github.com/Kerrigan29a/pypi_tools/blob/main/recipes/gh/examples/README.md) to compare release attestations and command bytes.
 
 ## Build and install
 
@@ -10,14 +10,17 @@ Use a reviewed copy of [Wheel Recipes](https://github.com/Kerrigan29a/pypi_tools
 
 ```bash
 python3.14 -m wheel_recipes build recipes/gh --platform macosx_13_0_x86_64 --out-dir dist/new
-wheel=dist/new/local_gh-2.108.0.post2-py3-none-macosx_13_0_x86_64.whl
+wheel=dist/new/local_gh-2.108.0.post3-py3-none-macosx_13_0_x86_64.whl
 ```
 
 Add `--from-dir inputs` to reuse local originals with their exact filenames. For the [optional verification](https://github.com/Kerrigan29a/pypi_tools/blob/main/docs/security.md), obtain the original archive independently and put it in `inputs/`. Download the matching ZIP and checksum file from GitHub. Authenticate the checksum list independently.
 
+The runtime digest below covers the distribution name, launcher settings and any plugin source. Get it from an independently reviewed copy of this recipe before trusting a downloaded wheel.
+
 ```bash
 python3.14 -m wheel_recipes verify "$wheel" \
   --archive inputs/gh_2.108.0_macOS_amd64.zip \
+  --runtime-sha256 5e4fe0f3b1a9783286f1334f1378e5e06416c1d006c87b83751ad2fb5ecabdc7 \
   --readme recipes/gh/README.md \
   --binary gh_2.108.0_macOS_amd64/bin/gh --checksums inputs/gh_2.108.0_checksums.txt \
   --requirements dist/new/gh-verified.txt

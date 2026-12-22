@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from .archives import TAR_SUFFIXES
+from .policy import Runtime as Runtime
+from .policy import read_plugin as read_plugin
 
 
 def require(pattern: str, text: str, field: str) -> None:
@@ -78,19 +80,13 @@ class Asset:
         return self.binary.rsplit("/", 1)[-1]
 
 
-SDK_COMMANDS: dict[str, tuple[str, ...]] = {
-    "go": ("go", "gofmt"),
-    "lean": ("lean", "lake", "leanc", "leanchecker", "leanmake"),
-}
-
-
 @dataclass(frozen=True)
 class SDK:
-    """Whole POSIX toolchain. Launchers come from a fixed, verifiable profile."""
+    """Whole POSIX toolchain exposing an ordered selection of bin/ commands."""
 
     url: str
     root: str
-    profile: str
+    commands: tuple[str, ...]
     sha256: str
 
     def __post_init__(self) -> None:
@@ -98,12 +94,12 @@ class SDK:
         if not filename(self.url).endswith(TAR_SUFFIXES):
             raise ValueError("Unsupported SDK archive format")
         require(r"[A-Za-z0-9][A-Za-z0-9_.+-]*", self.root, "SDK root")
-        if self.profile not in SDK_COMMANDS:
-            raise ValueError("Unknown SDK profile")
-
-    @property
-    def commands(self) -> tuple[str, ...]:
-        return SDK_COMMANDS[self.profile]
+        if not isinstance(self.commands, tuple) or not self.commands:
+            raise ValueError("Expected a nonempty tuple of SDK commands")
+        for command in self.commands:
+            require(r"[A-Za-z0-9][A-Za-z0-9_+-]*", command, "SDK command")
+        if len(set(map(str.casefold, self.commands))) != len(self.commands):
+            raise ValueError("Duplicate SDK command")
 
 
 @dataclass(frozen=True)
@@ -115,7 +111,7 @@ class Package:
     checksums: Pin | None = None
     signature: Pin | None = None
     revision: int = 0
-    runtime: str | None = None
+    runtime: Runtime | None = None
     readme: str | None = None
     local_only: bool = False
 
@@ -145,6 +141,8 @@ class Package:
             raise ValueError("A signature must refer to a pinned checksum list")
         if not self.targets:
             raise ValueError("At least one target is required")
+        if self.runtime is not None and not isinstance(self.runtime, Runtime):
+            raise ValueError("Expected a Runtime declaration")
         for tag, asset in self.targets.items():
             require(
                 r"(macosx_[0-9]+_[0-9]+_(arm64|x86_64)|win_(amd64|arm64)|linux_(aarch64|x86_64)|"
@@ -152,19 +150,19 @@ class Package:
                 tag,
                 "platform tag",
             )
+            if not isinstance(asset, (Asset, SDK)):
+                raise ValueError("Expected an Asset or SDK for each platform")
+            commands = (
+                asset.commands
+                if isinstance(asset, SDK)
+                else (asset.command.removesuffix(".exe"),)
+            )
+            if self.runtime and f"{self.name}-clean" in map(str.casefold, commands):
+                raise ValueError("Command conflicts with cleanup entry point")
             if isinstance(asset, SDK):
-                if self.runtime is not None and self.runtime != asset.profile:
-                    raise ValueError("Runtime must match the SDK profile")
                 if tag.startswith("win_") or self.checksums is not None:
                     raise ValueError("SDKs require POSIX and direct SHA-256 pins")
                 continue
-            if not isinstance(asset, Asset):
-                raise ValueError("Expected an Asset or SDK for each platform")
-            if self.runtime is not None and (
-                self.runtime not in ("gh", "gum", "rclone")
-                or asset.command.removesuffix(".exe") != self.runtime
-            ):
-                raise ValueError("Runtime must match a supported command")
             if tag.startswith("win_") != asset.command.endswith(".exe"):
                 raise ValueError("Incorrect executable suffix for platform")
             if asset.sha256 is None and self.checksums is None:
@@ -173,3 +171,7 @@ class Package:
     @property
     def wheel_version(self) -> str:
         return self.version + (f".post{self.revision}" if self.revision else "")
+
+    @property
+    def runtime_sha256(self) -> str | None:
+        return self.runtime.digest(self.name) if self.runtime else None

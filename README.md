@@ -8,22 +8,22 @@ Build locally from a reviewed recipe. The [release workflow](docs/publishing.md)
 
 ## Quick start
 
-Run these commands from the project root using an installed Python 3.11 or newer. This example builds GitHub CLI for an Intel Mac running macOS 13 or later. Choose another tag from [the recipe](recipes/gh/recipe.py) for a different target.
+Choose a tool from the [recipe catalog](recipes/README.md). Its README has a complete build and verification example. Set `PROJECT` to the recipe directory name and `PLATFORM` to a platform tag from its `targets`. Run these commands from the project root using an installed Python 3.11 or newer.
 
 ```bash
 uv venv --python 3.11 .venv
 uv pip install --python .venv/bin/python .
-.venv/bin/wheel-recipes build recipes/gh \
-  --platform macosx_13_0_x86_64 --out-dir dist/cli
+.venv/bin/wheel-recipes build "recipes/${PROJECT:?}" \
+  --platform "${PLATFORM:?}" --out-dir "dist/$PROJECT"
 ```
 
 Recipes are Python programs with the permissions of the builder. Review them before use. [Building and verifying a command](docs/recipes.md) covers the trust inputs and installation by hash.
 
-Browse the [recipe catalog](recipes/README.md) for available tools and platforms. Each project keeps its definition in `recipes/<project>/recipe.py` and its build, verification and cleanup instructions in the adjacent `README.md`.
+Each project keeps its definition in `recipes/<project>/recipe.py` and its build, verification and cleanup instructions in the adjacent `README.md`. Declare command names and [runtime settings](docs/recipes.md#runtime-settings) in the recipe. For custom behavior, a recipe can include a [Python plugin](docs/recipes.md#optional-plugin). Verify the runtime digest separately from the upstream archive.
 
 ## Disposable environments
 
-The current recipes put tool settings, caches and temporary files under `<venv>/var/wheel-recipes/<distribution>/` by default. Each package includes a cleanup command. Run `local-gh-clean` to preview a cleanup or `local-gh-clean --apply` to remove caches and temporary files. Use `--all` only if you intend to remove the private configuration too.
+The current recipes put tool settings, caches and temporary files under `<venv>/var/wheel-recipes/<distribution>/` by default. Run `<distribution>-clean` to preview a cleanup or add `--apply` to remove caches and temporary files. Use `--all` only if you intend to remove the private configuration too.
 
 [Storage and cleanup](docs/storage.md) covers external files, OS credentials and project outputs. Consult each package's README before deleting the environment. The launcher changes the child process's home. Use `WHEEL_RECIPES_USE_SYSTEM=1` for one invocation with ordinary storage.
 
@@ -41,7 +41,6 @@ Recipes use the upstream archive that best fits the tool. A smaller download can
 - [Write recipes, build and verify command wheels](docs/recipes.md)
 - [Understand storage and cleanup](docs/storage.md)
 - [Publish changed recipes](docs/publishing.md)
-- [Compare the third-party GitHub CLI package with upstream](examples/README.md)
 - [Run the tests and static checks](docs/development.md)
 
 The [filesystem study](notes/filesystem-observation.md) compares ways to discover runtime files. The [threat model](notes/threat-model.md) maps supply chain attacks to current safeguards and recommended changes. [Research, design decisions and historical measurements](notes/README.md) live separately from these guides.

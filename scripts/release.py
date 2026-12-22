@@ -59,7 +59,9 @@ def changed_recipes(before: str, ref: str) -> list[Path]:
         {
             Path(name).parent / "recipe.py"
             for name in names.split("\0")
-            if re.fullmatch(rf"recipes/{RECIPE}/(recipe\.py|README\.md)", name)
+            if re.fullmatch(
+                rf"recipes/{RECIPE}/(recipe\.py|plugin\.py|README\.md)", name
+            )
             and (Path(name).parent / "recipe.py").is_file()
         }
     )
@@ -129,13 +131,19 @@ def build_verified(
                 wheel,
                 archive,
                 readme=package.readme,
-                sdk=target.profile,
+                runtime_sha256=package.runtime_sha256,
+                sdk=target.commands,
                 sha256=target.sha256,
             )
         elif package.checksums:
             sums = directory / filename(package.checksums.url)
             actual = verify(
-                wheel, archive, target.binary, readme=package.readme, checksums=sums
+                wheel,
+                archive,
+                target.binary,
+                readme=package.readme,
+                runtime_sha256=package.runtime_sha256,
+                checksums=sums,
             )
         else:
             actual = verify(
@@ -143,6 +151,7 @@ def build_verified(
                 archive,
                 target.binary,
                 readme=package.readme,
+                runtime_sha256=package.runtime_sha256,
                 sha256=target.sha256,
             )
         if actual != sha:

@@ -104,6 +104,21 @@ class ReleaseTests(unittest.TestCase):
         self.commit()
         self.assertEqual(release.changed_recipes(removed, MAIN), [])
 
+    def test_plugin_changes_select_the_owning_recipe(self) -> None:
+        plugin = DEMO.with_name("plugin.py")
+        plugin.write_text("def run(): pass")
+        added = self.commit()
+        self.assertEqual(release.changed_recipes(self.initial, MAIN), [DEMO])
+        plugin.write_text("def run(): return 0")
+        changed = self.commit()
+        self.assertEqual(release.changed_recipes(added, MAIN), [DEMO])
+        plugin.unlink()
+        deleted = self.commit()
+        self.assertEqual(release.changed_recipes(changed, MAIN), [DEMO])
+        DEMO.with_name("test_recipe.py").write_text("# Test only")
+        self.commit()
+        self.assertEqual(release.changed_recipes(deleted, MAIN), [])
+
     def test_immutable_tags_on_main_only(self) -> None:
         self.assertEqual(release.changed_recipes(release.ZERO, TAG), [DEMO])
         self.assertEqual(release.load_recipe(DEMO, TAG), self.package)

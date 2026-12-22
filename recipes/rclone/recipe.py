@@ -1,6 +1,6 @@
 """Rclone command from the official ZIPs and OpenPGP-signed SHA256SUMS."""
 
-from wheel_recipes import Asset, LicenseSection, Package, Pin
+from wheel_recipes import Asset, LicenseSection, Package, Pin, Runtime
 
 version = "1.76.1"
 base = f"https://github.com/rclone/rclone/releases/download/v{version}"
@@ -20,8 +20,15 @@ def rclone(target: str) -> Asset:
 recipe = Package(
     name="local-rclone",
     version=version,
-    revision=2,
-    runtime="rclone",
+    revision=3,
+    runtime=Runtime(
+        directories={
+            "RCLONE_CACHE_DIR": "cache/rclone",
+            "RCLONE_TEMP_DIR": "tmp",
+            "RCLONE_BISYNC_WORKDIR": "cache/rclone/bisync",
+        },
+        files={"RCLONE_CONFIG": "config/rclone.conf"},
+    ),
     license="MIT",
     checksums=Pin(
         f"{base}/SHA256SUMS",

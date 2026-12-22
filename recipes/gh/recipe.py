@@ -3,7 +3,7 @@
 The runtime redirects GitHub CLI state and leaves the system keychain alone.
 """
 
-from wheel_recipes import Asset, Package, Pin
+from wheel_recipes import Asset, Package, Pin, Runtime
 
 version = "2.108.0"
 base = f"https://github.com/cli/cli/releases/download/v{version}"
@@ -20,8 +20,16 @@ def gh(target: str) -> Asset:
 recipe = Package(
     name="local-gh",
     version=version,
-    revision=2,
-    runtime="gh",
+    revision=3,
+    runtime=Runtime(
+        directories={"GH_CONFIG_DIR": "config/gh"},
+        variables={
+            "GH_TELEMETRY": "disabled",
+            "GH_NO_UPDATE_NOTIFIER": "1",
+            "GH_NO_EXTENSION_UPDATE_NOTIFIER": "1",
+        },
+        cleanup_notice="Log out of gh before removing settings. OS keychain entries are separate.",
+    ),
     license="MIT",
     checksums=Pin(
         f"{base}/gh_{version}_checksums.txt",

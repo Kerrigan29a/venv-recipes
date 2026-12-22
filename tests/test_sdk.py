@@ -2,7 +2,6 @@ import gzip
 import io
 import json
 import os
-import runpy
 import subprocess
 import sys
 import tarfile
@@ -16,7 +15,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.response import addinfourl
 
-from wheel_recipes import SDK, Package
+from wheel_recipes import SDK, Package, Runtime
 from wheel_recipes.archives import zstd_module
 from wheel_recipes.build import build
 from wheel_recipes.sdk import launcher
@@ -29,21 +28,13 @@ TAG = "linux_x86_64"
 ExtraFiles = Sequence[tuple[str, bytes | str]]
 
 
-def archive(profile: str = "go", extra: ExtraFiles = ()) -> bytes:
+COMMANDS = ("compiler", "formatter")
+
+
+def archive(extra: ExtraFiles = ()) -> bytes:
     output = io.BytesIO()
-    commands = (
-        ["go", "gofmt"]
-        if profile == "go"
-        else [
-            "lean",
-            "lake",
-            "leanc",
-            "leanchecker",
-            "leanmake",
-        ]
-    )
     items = [("root/LICENSE", b"License"), ("root/lib/tool", b"library")]
-    items.extend(("root/bin/" + name, b"command") for name in commands)
+    items.extend(("root/bin/" + name, b"command") for name in COMMANDS)
     with tarfile.open(fileobj=output, mode="w") as tar:
         for path, data in [*items, *extra]:
             entry = tarfile.TarInfo(path)
@@ -64,10 +55,8 @@ class SDKTests(unittest.TestCase):
         self.root = Path(temp.name)
         self.out = self.root / "dist"
 
-    def prepare(
-        self, profile: str = "go", extra: ExtraFiles = (), zstd: bool = False
-    ) -> None:
-        data = archive(profile, extra)
+    def prepare(self, extra: ExtraFiles = (), zstd: bool = False) -> None:
+        data = archive(extra)
         if zstd:
             data = zstd_module().compress(data)
         else:
@@ -75,7 +64,7 @@ class SDKTests(unittest.TestCase):
         self.path = self.root / ("test.tar.zst" if zstd else "test.tar.gz")
         self.path.write_bytes(data)
         self.sdk = SDK(
-            "https://example.org/" + self.path.name, "root", profile, digest(data)
+            "https://example.org/" + self.path.name, "root", COMMANDS, digest(data)
         )
         self.pkg = Package("local-test", "1.2.3", "MIT", {TAG: self.sdk})
 
@@ -88,7 +77,7 @@ class SDKTests(unittest.TestCase):
         with patch("urllib.request.urlopen", side_effect=AssertionError):
             wheel, sha = self.build()
             self.assertEqual(
-                verify(wheel, self.path, sdk="go", sha256=self.sdk.sha256), sha
+                verify(wheel, self.path, sdk=COMMANDS, sha256=self.sdk.sha256), sha
             )
             with self.assertRaises(FileExistsError):
                 self.build()
@@ -96,29 +85,66 @@ class SDKTests(unittest.TestCase):
             prefix = "local_test-1.2.3.data/"
             tree = prefix + "data/share/wheel-recipes/local-test/"
             self.assertEqual(z.read(tree + "ref"), b"library")
-            self.assertTrue(z.getinfo(tree + "bin/go").external_attr >> 16 & 0o111)
+            self.assertTrue(
+                z.getinfo(tree + "bin/compiler").external_attr >> 16 & 0o111
+            )
             self.assertFalse(z.getinfo(tree + "lib/tool").external_attr >> 16 & 0o111)
-            self.assertIn(b"GOTOOLCHAIN=local", z.read(prefix + "scripts/go"))
+            self.assertIn(
+                b'exec "$root/bin/compiler" "$@"', z.read(prefix + "scripts/compiler")
+            )
             manifest = json.loads(z.read("local_test-1.2.3.dist-info/upstream.json"))
             self.assertEqual(manifest["files"], 6)
             self.assertEqual(manifest["links_copied"], 2)
-            self.assertEqual(manifest["commands"]["gofmt"], digest(b"command"))
+            self.assertEqual(manifest["commands"]["formatter"], digest(b"command"))
 
     def test_independent_inputs_and_reconstruction(self) -> None:
         self.prepare()
         wheel, _ = self.build()
         with self.assertRaises(ValueError):
-            verify(wheel, self.path, sdk="lean", sha256=self.sdk.sha256)
+            verify(wheel, self.path, sdk=("unapproved",), sha256=self.sdk.sha256)
         with self.assertRaises(ValueError):
-            verify(wheel, self.path, sdk="go", sha256="0" * 64)
+            verify(wheel, self.path, sdk=COMMANDS, sha256="0" * 64)
         with self.assertRaises(ValueError):
             verify(
-                wheel, self.path, sdk="go", binary="root/bin/go", sha256=self.sdk.sha256
+                wheel,
+                self.path,
+                sdk=COMMANDS,
+                binary="root/bin/compiler",
+                sha256=self.sdk.sha256,
             )
         with zipfile.ZipFile(wheel, "a") as z:
             z.writestr("surprise.pth", b"import surprise")
         with self.assertRaisesRegex(ValueError, "canonical"):
-            verify(wheel, self.path, sdk="go", sha256=self.sdk.sha256)
+            verify(wheel, self.path, sdk=COMMANDS, sha256=self.sdk.sha256)
+
+    def test_wrapped_sdk_checks_both_commands_and_policy(self) -> None:
+        self.prepare()
+        self.pkg = replace(self.pkg, runtime=Runtime(always={"DEMO_ROOT": "{install}"}))
+        wheel, sha = self.build()
+        pin = self.pkg.runtime_sha256
+        self.assertEqual(
+            verify(
+                wheel,
+                self.path,
+                sdk=COMMANDS,
+                sha256=self.sdk.sha256,
+                runtime_sha256=pin,
+            ),
+            sha,
+        )
+        for commands, runtime in (
+            (COMMANDS, None),
+            (COMMANDS, "0" * 64),
+            (COMMANDS[::-1], pin),
+        ):
+            with self.assertRaises(ValueError):
+                verify(
+                    wheel,
+                    self.path,
+                    sdk=commands,
+                    sha256=self.sdk.sha256,
+                    runtime_sha256=runtime,
+                )
 
     def test_https_uses_same_pinned_archive(self) -> None:
         self.prepare()
@@ -162,18 +188,28 @@ class SDKTests(unittest.TestCase):
             self.build()
         self.assertEqual(list(self.out.iterdir()), [])
 
-    def test_profile_and_platform(self) -> None:
+    def test_commands_and_platform(self) -> None:
         self.prepare()
-        with self.assertRaises(ValueError):
-            replace(self.sdk, profile="other")
+        for commands in [
+            (),
+            ("a", "A"),
+            ("../bad",),
+            ("cmd\nother",),
+            ("bad;cmd",),
+            ("x.exe",),
+        ]:
+            with self.subTest(commands=commands), self.assertRaises(ValueError):
+                replace(self.sdk, commands=commands)
         with self.assertRaises(ValueError):
             replace(self.pkg, targets={"win_amd64": self.sdk})
-        self.pkg = replace(self.pkg, targets={TAG: replace(self.sdk, profile="lean")})
+        self.pkg = replace(
+            self.pkg, targets={TAG: replace(self.sdk, commands=("missing",))}
+        )
         with self.assertRaisesRegex(ValueError, "Missing executable"):
             self.build()
 
     def test_cli_and_requirements(self) -> None:
-        self.prepare("lean")
+        self.prepare()
         wheel, sha = self.build()
         dest = self.root / "verified.txt"
         subprocess.run(
@@ -189,7 +225,7 @@ class SDKTests(unittest.TestCase):
                 "--sha256",
                 self.sdk.sha256,
                 "--sdk",
-                "lean",
+                ",".join(COMMANDS),
                 "--requirements",
                 str(dest),
             ],
@@ -199,10 +235,12 @@ class SDKTests(unittest.TestCase):
         self.assertIn(sha, dest.read_text())
 
     def test_missing_zstd(self) -> None:
-        self.prepare("go")
-        lean = SDK("https://example.org/lean.tar.zst", "root", "lean", "0" * 64)
+        self.prepare()
+        compressed = SDK(
+            "https://example.org/archive.tar.zst", "root", COMMANDS, "0" * 64
+        )
         other = "linux_aarch64"
-        self.pkg = replace(self.pkg, targets={TAG: self.sdk, other: lean})
+        self.pkg = replace(self.pkg, targets={TAG: self.sdk, other: compressed})
         with (
             patch(
                 "wheel_recipes.archives.import_module", side_effect=ImportError
@@ -221,45 +259,32 @@ class SDKTests(unittest.TestCase):
                 zstd_module()
             except ValueError as exc:
                 self.skipTest(str(exc))
-        self.prepare("lean", zstd=True)
+        self.prepare(zstd=True)
         wheel, sha = self.build()
         self.assertEqual(
-            verify(wheel, self.path, sdk="lean", sha256=self.sdk.sha256), sha
+            verify(wheel, self.path, sdk=COMMANDS, sha256=self.sdk.sha256), sha
         )
 
     @unittest.skipUnless(os.name == "posix", "POSIX launchers")
     def test_launchers(self) -> None:
         prefix = self.root / "test env"
         (prefix / "bin").mkdir(parents=True)
-        for profile, cmd, var in (
-            ("go", "go", "GOCACHE"),
-            ("lean", "lake", "LAKE_CACHE_DIR"),
-        ):
-            name = "local-" + profile
+        for cmd in COMMANDS:
+            name = "local-toolkit"
             exe = prefix / "share/wheel-recipes" / name / "bin" / cmd
-            exe.parent.mkdir(parents=True)
-            exe.write_text('#!/bin/sh\necho "$' + var + '"\necho "$1"\n')
+            exe.parent.mkdir(parents=True, exist_ok=True)
+            exe.write_text('#!/bin/sh\necho "$0"\necho "$1"\n')
             exe.chmod(0o755)
             script = prefix / "bin" / cmd
-            script.write_bytes(launcher(name, profile, cmd))
+            script.write_bytes(launcher(name, cmd))
             script.chmod(0o755)
             link = self.root / cmd
             link.symlink_to(script.relative_to(self.root))
             result = subprocess.check_output(
                 [str(link), "one argument"], env={"PATH": os.defpath}, text=True
             ).splitlines()
-            self.assertTrue(result[0].startswith(str(prefix.resolve() / "var")))
+            self.assertEqual(Path(result[0]), exe.resolve())
             self.assertEqual(result[1], "one argument")
-
-    def test_real_recipes(self) -> None:
-        for name in ("go", "lean"):
-            recipe = runpy.run_path(
-                str(
-                    Path(__file__).resolve().parents[1] / "recipes" / name / "recipe.py"
-                )
-            )["recipe"]
-            self.assertEqual(len(recipe.targets), 4)
-            self.assertEqual({a.profile for a in recipe.targets.values()}, {name})
 
 
 if __name__ == "__main__":

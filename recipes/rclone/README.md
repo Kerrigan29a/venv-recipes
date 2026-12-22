@@ -10,14 +10,17 @@ Use a reviewed copy of [Wheel Recipes](https://github.com/Kerrigan29a/pypi_tools
 
 ```bash
 python3.14 -m wheel_recipes build recipes/rclone --platform macosx_15_0_x86_64 --out-dir dist/new
-wheel=dist/new/local_rclone-1.76.1.post2-py3-none-macosx_15_0_x86_64.whl
+wheel=dist/new/local_rclone-1.76.1.post3-py3-none-macosx_15_0_x86_64.whl
 ```
 
 Add `--from-dir inputs` to reuse local originals with their exact filenames. For the [optional verification](https://github.com/Kerrigan29a/pypi_tools/blob/main/docs/security.md), obtain the original archive independently and put it in `inputs/`. Follow [rclone’s release signing instructions](https://rclone.org/release_signing/) to authenticate SHA256SUMS with OpenPGP, then locate the exact ZIP name. The expected full fingerprint at review was `FBF737ECE9F8AB18604BD2AC93935E02FF3B54FA`. The verifier's checksum option does not perform this signature check.
 
+The runtime digest below covers the distribution name, launcher settings and any plugin source. Get it from an independently reviewed copy of this recipe before trusting a downloaded wheel.
+
 ```bash
 python3.14 -m wheel_recipes verify "$wheel" \
   --archive inputs/rclone-v1.76.1-osx-amd64.zip \
+  --runtime-sha256 f1625cbc77cf527b3e681269ff58d36e35d0d4922f5b4280f95c3641256d4c62 \
   --readme recipes/rclone/README.md \
   --binary rclone-v1.76.1-osx-amd64/rclone --sha256 e87e6578a46f1f4fc6c47f06cc998b738c6ef4499ead8409f1a85fef63386213 \
   --requirements dist/new/rclone-verified.txt

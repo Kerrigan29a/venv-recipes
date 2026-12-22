@@ -1,18 +1,25 @@
 # Writing a recipe
 
-Each project gets its own directory under [recipes](../recipes/). Place the executable definition in `recipe.py` and project documentation in `README.md`. Use a short directory name beginning with a lower-case letter, followed by lower-case letters, digits, underscores or hyphens. The directory identifies the recipe in Git and release tags. The `Package.name` field identifies its distribution on the index.
+Each project gets its own directory under [recipes](../recipes/). Put the definition in `recipe.py`, the package documentation in `README.md` and any project-specific tests in `test_*.py`. An optional `plugin.py` supplies Python hooks for the installed tools. The engine has no project registry.
+
+Use a short directory name beginning with a lower-case letter, followed by lower-case letters, digits, underscores or hyphens. The directory identifies the recipe in Git and release tags. The `Package.name` field identifies its distribution on the index.
 
 ## Command wheels
 
 This illustrative definition needs a real release URL and an independently verified digest before use.
 
 ```python
-from wheel_recipes import Asset, Package
+from wheel_recipes import Asset, Package, Runtime
 
 recipe = Package(
     name="local-demo",
     version="1.2.3",
     license="MIT",
+    runtime=Runtime(
+        directories={"DEMO_CACHE": "cache/demo"},
+        files={"DEMO_CONFIG": "config/demo.ini"},
+        variables={"DEMO_AUTO_UPDATE": "off"},
+    ),
     targets={
         "macosx_13_0_x86_64": Asset(
             url="https://example.org/demo-1.2.3.tar.gz",
@@ -32,27 +39,69 @@ Command wheels accept ZIP, tar.gz and tar.zst inputs. Current limits are 100 MiB
 
 ## SDKs
 
-An `SDK(url, root, profile, sha256)` describes a complete POSIX toolchain. Pin the archive directly. The root must identify the upstream directory. The trusted profile defines which commands to expose. The generator copies internal links as files, normalizes modes to 0644 or 0755, and rejects unsafe paths, duplicates, dangling links, cycles and special files. It limits each compressed tar input to 1 GiB, the expanded tree to 6 GiB and the wheel to 2 GiB. Allow space for reconstruction during verification. Different DEFLATE implementations can produce different wheel bytes.
+An `SDK(url, root, commands, sha256)` describes a complete POSIX toolchain. Pin the archive directly. The root identifies the upstream directory. List the executable basenames under its `bin/` directory in an ordered tuple. For example, `commands=("compiler", "formatter")` exposes two tools. For a single command use `("compiler",)`. During verification pass the same ordered names as `--sdk compiler,formatter`.
 
-## Settings and package description
+The generator copies internal links as files, normalizes modes to 0644 or 0755, and rejects unsafe paths, duplicates, dangling links, cycles and special files. It limits each compressed tar input to 1 GiB, the expanded tree to 6 GiB and the wheel to 2 GiB. Allow space for reconstruction during verification. Different DEFLATE implementations can produce different wheel bytes.
 
-- Set `runtime` to a supported [launcher profile](../wheel_recipes/_runtime.py) that matches the command or SDK. This adds [private storage and cleanup](storage.md). Omitting the option preserves direct command installation or the original POSIX SDK launcher.
+## Runtime settings
+
+Set `runtime=Runtime()` to install a Python launcher with [private storage and cleanup](storage.md). Omitting `runtime` installs a command directly or uses a minimal POSIX script for each SDK command. The same [Runtime declaration](../wheel_recipes/policy.py) works for both kinds of archive.
+
+| Argument | Behavior |
+|---|---|
+| `directories` | Map environment variables to private directories to create. |
+| `files` | Map variables to private files. Only their parent directories are created. |
+| `variables` | Set literal values during isolated execution, for example to disable an update check. |
+| `always` | Set variables even in system mode. The literal token `{install}` expands to the packaged tool's root containing `bin/`. |
+| `cleanup_notice` | Print a reminder when the user selects `--all`. |
+| `writable_directories` | Set to `True` for tools that leave read-only directories. The cleaner makes directories writable within the selected private tree before removal. |
+| `plugin` | Use `read_plugin(__file__)` to include an adjacent, reviewed Python module. |
+
+Use upper-case environment names once each. Private paths are relative to the distribution's state directory. Use forward slashes and avoid empty components, `.` and `..`. The default cleaner removes `cache/` and `tmp/` on request. Put persistent data in other subdirectories.
+
+## Optional plugin
+
+Use a plugin for behavior that requires code, such as observing files before and after a child process runs. In `recipe.py`, import `read_plugin` from `wheel_recipes` and pass `plugin=read_plugin(__file__)` to `Runtime`. Placing an unreferenced file next to the recipe has no effect on a build.
+
+The example below is a complete `plugin.py`. It sets a variable for one command and delegates execution to the generic launcher.
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+
+
+def run(command: str, args: list[str], env: dict[str, str], root: Path) -> int | None:
+    if command == "compiler":
+        env["DEMO_WORK"] = str(root / "tmp")
+    return None
+```
+
+- `run(command, args, env, root)` receives the executable basename, the full argument list starting with the absolute binary path, the child environment and the private state directory. Return `None` to delegate or an integer exit code if the plugin ran the command itself. System mode bypasses this hook.
+- `clean_project(root: Path, project: Path, apply: bool) -> None` enables `<distribution>-clean --project DIR`. The project is resolved to an existing path. Preview when `apply` is false. Restrict removal to recorded outputs that still match a fresh inspection. Leave uncertain files in place. The normal cache and full-state cleanup operations remain available separately.
+
+Define either hook or both. Use Python 3.9-compatible standard library code in one regular UTF-8 file up to 64 KiB. Keep module import free of side effects. The builder checks syntax and hook names without importing the plugin. The installed launcher imports its own packaged copy. **Plugins run with the user's permissions**, including when the cleaner loads them. Review them as carefully as the native program.
+
+## Packaging and description
+
 - Set `local_only=True` to exclude a recipe from both indexes. Local builds still accept all declared targets.
 - Use numeric versions with two to four components. A packaging change can use `revision=1` to produce a [post-release](https://packaging.python.org/en/latest/discussions/versioning/) such as `1.2.3.post1`. Increment the revision for each change to already published bytes.
 - The [loader](../wheel_recipes/loader.py) reads an optional adjacent `README.md` for `recipe.py`. Use UTF-8 Markdown up to 64 KiB. It appears in the package description. Use absolute web links for PyPI. Document release sources, verification, installation, persistent state and cleanup. Avoid putting the final wheel digest inside its own inputs.
 
 ## Build and verify
 
-Use a fresh output directory from the project root. Supply the directory or the path to its `recipe.py`. Replace the illustrative project name, archive and digest with reviewed values.
+Use a fresh output directory from the project root. Supply the directory or the path to its `recipe.py`. Replace the illustrative project name, archive and digest with reviewed values. As a maintainer, obtain the runtime digest from a reviewed checkout and include it in the package README. The `runtime-hash` command executes the trusted recipe. It excludes the README, so the digest can appear in the instructions.
 
 ```bash
+python -m wheel_recipes runtime-hash recipes/demo
 python -m wheel_recipes build recipes/demo --all --out-dir dist/new
 python -m wheel_recipes verify "$WHEEL" --archive "$ARCHIVE" \
   --binary demo-1.2.3/bin/demo --sha256 "$ARCHIVE_SHA256" \
+  --runtime-sha256 "$APPROVED_RUNTIME_SHA256" \
   --readme recipes/demo/README.md --requirements dist/new/verified.txt
 ```
 
-Use `--platform TAG` instead of `--all` for one target. Add `--from-dir DIR` to read original files under their upstream names. Output files are created exclusively. A failed build can leave earlier targets behind. For tar.zst archives use the generator's zstd extra on Python 3.11–3.13 or the standard library decoder where available on Python 3.14 and newer.
+For a recipe without a runtime, omit both the hash command and `--runtime-sha256`. Use `--platform TAG` for one target. Add `--from-dir DIR` to read original files under their upstream names. Output files are created exclusively. A failed build can leave earlier targets behind. For tar.zst archives use the generator's zstd extra on Python 3.11–3.13 or the standard library decoder where available on Python 3.14 and newer.
 
 See [verification](security.md) for trust inputs, [publishing](publishing.md) for release tags and [the recipe catalog](../recipes/README.md) for working examples.
 

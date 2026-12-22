@@ -1,0 +1,190 @@
+"""Exercise an otherwise unknown project through the public extension API."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+from dataclasses import replace
+from pathlib import Path
+from unittest.mock import patch
+
+from wheel_recipes import Package, Runtime, read_plugin
+from wheel_recipes.build import build
+from wheel_recipes.loader import load
+from wheel_recipes.sources import digest
+from wheel_recipes.verify import verify
+
+
+class PluginTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.archive = self.root / "sample.zip"
+        with zipfile.ZipFile(self.archive, "w") as archive:
+            archive.writestr("bin/sample", b"sample")
+            archive.writestr("LICENSE", b"MIT")
+        self.sha = digest(self.archive.read_bytes())
+        self.directory = self.root / "new-project"
+        self.directory.mkdir()
+        self.recipe = self.directory / "recipe.py"
+        self.recipe.write_text(
+            "from wheel_recipes import Asset, Package, Runtime, read_plugin\n"
+            f"asset = Asset('https://example.org/sample.zip', 'bin/sample', 'LICENSE', {self.sha!r})\n"
+            "recipe = Package('local-sample', '1.0', 'MIT', {'linux_x86_64': asset}, "
+            "runtime=Runtime(variables={'SAMPLE': 'private'}, plugin=read_plugin(__file__)))\n"
+        )
+        self.marker = self.root / "imported"
+        self.plugin = self.directory / "plugin.py"
+        self.plugin.write_text(
+            "from pathlib import Path\n"
+            f"Path({str(self.marker)!r}).touch()\n"
+            "def run(command, args, env, root):\n"
+            "    print(command, args[1], env['SAMPLE'], root.name)\n"
+            "    return 17\n"
+            "def clean_project(root, project, apply):\n"
+            "    print(root.name, project.name, apply)\n"
+        )
+        self.package = load(self.directory)
+        self.pin = self.package.runtime_sha256
+
+    def generate(self, package: Package, destination: str = "out") -> Path:
+        [(wheel, _)] = build(
+            package, list(package.targets), self.root, self.root / destination
+        )
+        return wheel
+
+    def test_build_and_verify_without_importing_the_plugin(self) -> None:
+        wheel = self.generate(self.package)
+        pin = subprocess.check_output(
+            [
+                sys.executable,
+                "-B",
+                "-m",
+                "wheel_recipes",
+                "runtime-hash",
+                str(self.directory),
+            ],
+            text=True,
+        ).strip()
+        self.assertEqual(self.pin, pin)
+        self.recipe.unlink()
+        self.plugin.unlink()
+        with patch("ast.parse", side_effect=AssertionError):
+            self.assertEqual(
+                verify(
+                    wheel,
+                    self.archive,
+                    "bin/sample",
+                    sha256=self.sha,
+                    runtime_sha256=pin,
+                ),
+                digest(wheel.read_bytes()),
+            )
+        self.assertFalse(self.marker.exists())
+        with self.assertRaisesRegex(ValueError, "runtime-sha256"):
+            verify(wheel, self.archive, "bin/sample", sha256=self.sha)
+        with zipfile.ZipFile(wheel) as z:
+            self.assertIn("_wheel_recipes_local_sample/plugin.py", z.namelist())
+            self.assertFalse(any(path.endswith("/recipe.py") for path in z.namelist()))
+
+    def test_changed_plugin_settings_or_removed_launcher_cannot_reuse_pin(self) -> None:
+        runtime = self.package.runtime
+        assert runtime and runtime.plugin
+        for i, changed in enumerate(
+            (
+                replace(
+                    runtime, plugin=runtime.plugin.replace("return 17", "return 18")
+                ),
+                replace(runtime, variables={"SAMPLE": "other"}),
+                None,
+            )
+        ):
+            with self.subTest(runtime=i):
+                # Even a complete rebuild with a fresh manifest and RECORD must fail.
+                wheel = self.generate(replace(self.package, runtime=changed), str(i))
+                with self.assertRaisesRegex(ValueError, "(?i)runtime"):
+                    verify(
+                        wheel,
+                        self.archive,
+                        "bin/sample",
+                        sha256=self.sha,
+                        runtime_sha256=self.pin,
+                    )
+        self.assertFalse(self.marker.exists())
+
+    def test_reject_tampered_plugin_file(self) -> None:
+        wheel = self.generate(self.package)
+        with zipfile.ZipFile(wheel) as z:
+            files = {path: z.read(path) for path in z.namelist()}
+        files["_wheel_recipes_local_sample/plugin.py"] += b"\n# modified"
+        with zipfile.ZipFile(wheel, "w") as z:
+            for path, data in files.items():
+                z.writestr(path, data)
+        with self.assertRaisesRegex(ValueError, "plugin.py"):
+            verify(
+                wheel,
+                self.archive,
+                "bin/sample",
+                sha256=self.sha,
+                runtime_sha256=self.pin,
+            )
+        self.assertFalse(self.marker.exists())
+
+    def test_only_the_installed_package_supplies_hooks(self) -> None:
+        wheel = self.generate(self.package)
+        (self.root / "pyvenv.cfg").touch()
+        (self.root / "plugin.py").write_text("raise AssertionError('wrong module')")
+        self.plugin.unlink()
+
+        def run(entry: str, *args: str) -> subprocess.CompletedProcess[str]:
+            code = (
+                f"import sys; sys.prefix={str(self.root)!r}; sys.path.insert(0, {str(wheel)!r}); "
+                f"from _wheel_recipes_local_sample import {entry}; sys.exit({entry}())"
+            )
+            return subprocess.run(
+                [sys.executable, "-B", "-c", code, *args],
+                cwd=self.root,
+                env={**os.environ, "WHEEL_RECIPES_USE_SYSTEM": "0"},
+                capture_output=True,
+                text=True,
+            )
+
+        self.assertFalse(self.marker.exists())
+        result = run("run_0", "hello")
+        self.assertEqual(result.returncode, 17, result.stderr)
+        self.assertEqual(result.stdout.strip(), "sample hello private local-sample")
+        self.assertTrue(self.marker.exists())
+        for flags, expected in [((), "False"), (("--apply",), "True")]:
+            result = run("cleanup", "--project", str(self.directory), *flags)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(f"local-sample new-project {expected}", result.stdout)
+        self.assertNotEqual(run("cleanup", "--project", ".", "--all").returncode, 0)
+
+    def test_reject_missing_oversize_or_redirected_plugin(self) -> None:
+        self.plugin.unlink()
+        with self.assertRaises(ValueError):
+            read_plugin(self.recipe)
+        self.plugin.symlink_to(self.recipe)
+        with self.assertRaises(ValueError):
+            read_plugin(self.recipe)
+        self.plugin.unlink()
+        for text in ("# empty", "def run(", "#" * 65537):
+            self.plugin.write_text(text)
+            with self.assertRaises(ValueError):
+                read_plugin(self.recipe)
+
+    def test_policy_is_order_independent_and_bound_to_package(self) -> None:
+        one = Runtime(variables={"FIRST": "a", "SECOND": "b"})
+        two = Runtime(variables={"SECOND": "b", "FIRST": "a"})
+        self.assertEqual(one.digest("alpha"), two.digest("alpha"))
+        self.assertNotEqual(one.digest("alpha"), two.digest("beta"))
+        first = self.generate(replace(self.package, runtime=one), "a")
+        second = self.generate(replace(self.package, runtime=two), "b")
+        self.assertEqual(first.read_bytes(), second.read_bytes())
+        with zipfile.ZipFile(first) as z:
+            manifest = json.loads(z.read("local_sample-1.0.dist-info/upstream.json"))
+        self.assertIsNone(manifest["runtime"]["plugin_sha256"])

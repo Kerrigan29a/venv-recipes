@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "wheel-recipes"
-version = "0.5.0"
+version = "0.6.0"
 description = "Build and verify native command and SDK wheels from pinned upstream archives"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -24,7 +24,10 @@ module-root = ""
 source-include = [
     "recipes/README.md",
     "recipes/*/recipe.py",
+    "recipes/*/plugin.py",
     "recipes/*/README.md",
+    "recipes/*/test_*.py",
+    "recipes/*/examples/*",
     "scripts/*.py",
     "tests/*.py",
     "docs/*.md",

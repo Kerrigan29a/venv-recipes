@@ -3,7 +3,7 @@
 The runtime records new Lake outputs for optional project cleanup.
 """
 
-from wheel_recipes import SDK, Package
+from wheel_recipes import SDK, Package, Runtime, read_plugin
 
 version = "4.37.1"
 base = f"https://github.com/leanprover/lean4/releases/download/v{version}"
@@ -11,14 +11,23 @@ base = f"https://github.com/leanprover/lean4/releases/download/v{version}"
 
 def lean(platform: str, sha256: str) -> SDK:
     root = f"lean-{version}-{platform}"
-    return SDK(f"{base}/{root}.tar.zst", root, "lean", sha256)
+    commands = ("lean", "lake", "leanc", "leanchecker", "leanmake")
+    return SDK(f"{base}/{root}.tar.zst", root, commands, sha256)
 
 
 recipe = Package(
     name="local-lean",
     version=version,
-    revision=2,
-    runtime="lean",
+    revision=3,
+    runtime=Runtime(
+        directories={
+            "LAKE_CACHE_DIR": "cache/lake",
+            "MATHLIB_CACHE_DIR": "cache/mathlib",
+            "ELAN_HOME": "data/elan",
+        },
+        files={"LAKE_CONFIG": "config/lake.toml"},
+        plugin=read_plugin(__file__),
+    ),
     local_only=True,  # The full SDK exceeds the index file size limit.
     license="Apache-2.0",
     targets={

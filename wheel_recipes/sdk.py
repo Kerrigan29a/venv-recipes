@@ -82,7 +82,7 @@ def relative_path(root: str, path: str) -> str:
     return "/".join(parts[1:])
 
 
-def launcher(name: str, profile: str, command: str) -> bytes:
+def launcher(name: str, command: str) -> bytes:
     # Resolve links made by uv tool install, even when called outside the venv.
     script = """#!/bin/sh
 set -eu
@@ -97,16 +97,6 @@ done
 prefix=$(CDPATH= cd -P "$(dirname "$self")/.." && pwd -P)
 """
     script += f'root="$prefix/share/wheel-recipes/{name}"\n'
-    if profile == "go":
-        script += """state="$prefix/var/wheel-recipes/go"
-export GOROOT="$root" GOTOOLCHAIN=local
-export GOPATH="${GOPATH:-$state/path}" GOCACHE="${GOCACHE:-$state/cache}"
-export GOENV="${GOENV:-$state/env}" TEST_TELEMETRY_DIR="$state/telemetry"
-"""
-    else:
-        script += """export LAKE_CACHE_DIR="${LAKE_CACHE_DIR-$prefix/var/wheel-recipes/lake}"
-export ELAN_HOME="${ELAN_HOME:-$prefix/var/wheel-recipes/elan}"
-"""
     script += f'exec "$root/bin/{command}" "$@"\n'
     return script.encode()
 
@@ -243,7 +233,7 @@ def render_sdk(
             for cmd in sdk.commands:
                 writer.add(
                     f"{stem}.data/scripts/{cmd}",
-                    launcher(package.name, sdk.profile, cmd),
+                    launcher(package.name, cmd),
                     executable=True,
                     compress=False,
                 )
@@ -252,7 +242,7 @@ def render_sdk(
         license_fields = "".join(f"License-File: {item}\n" for item in licenses)
         metadata = (
             f"Metadata-Version: 2.4\nName: {package.name}\nVersion: {package.wheel_version}\n"
-            f"Summary: Unofficial {sdk.profile} toolchain for POSIX\n"
+            f"Summary: Unofficial {sdk.commands[0]} toolchain for POSIX\n"
             f"License-Expression: {package.license}\n{license_fields}"
             f"Project-URL: Upstream archive, {sdk.url}\n"
         )
@@ -264,7 +254,7 @@ def render_sdk(
             )
         )
         manifest = {
-            "schema": 2,
+            "schema": 6,
             "package": package.name,
             "version": package.version,
             "revision": package.revision,
@@ -276,7 +266,7 @@ def render_sdk(
             "commands": commands,
         }
         if package.runtime:
-            manifest.update(schema=4, runtime=package.runtime)
+            manifest["runtime"] = package.runtime.manifest()
         if package.readme is not None:
             manifest["readme"] = package.readme
         writer.add(f"{info}/METADATA", metadata.encode())

@@ -5,7 +5,7 @@
 | Event | Result |
 |---|---|
 | Pull request | Run tests and static checks without publishing permissions. |
-| Push to `main` | Compare the previous and current trees for the entire push. Build projects whose `recipes/<project>/recipe.py` or adjacent `README.md` changed. Upload enabled projects to TestPyPI. |
+| Push to `main` | Compare the previous and current trees for the entire push. Build projects whose `recipe.py`, `plugin.py` or `README.md` changed in their recipe directory. Upload enabled projects to TestPyPI. |
 | New tag such as `demo-v1.2.3.post1` | Verify the corresponding recipe at a commit on `main`. Publish it to PyPI only if every filename and SHA-256 matches TestPyPI. |
 | Documentation, generator or test changes alone | Run checks. No distributions are selected. |
 
@@ -17,6 +17,8 @@ Use [Trusted Publishing](https://docs.pypi.org/trusted-publishers/creating-a-pro
 
 Enter owner `Kerrigan29a`, repository `pypi_tools`, workflow filename `publish.yml` and the exact environment for that index. The environment is part of the trust binding. Each upload job has a separate identity. No password or permanent PyPI token belongs in GitHub.
 
+Until the first successful upload, look for the pending publisher in the account's **Publishing** section. The **Projects** page can remain empty even with all the permissions configured. GitHub preview artifacts alone never create an index project.
+
 Use `testpypi-<distribution>` for TestPyPI on the `main` branch and `pypi-<distribution>` for PyPI on tags matching `<directory>-v*`. See the [recipe catalog](../recipes/README.md) for the current names and environment bindings.
 
 In [GitHub environments](https://github.com/Kerrigan29a/pypi_tools/settings/environments), select only the corresponding branch or tag for each environment. Use [rulesets and environment protections](https://docs.pypi.org/trusted-publishers/security-model/) to restrict tag creation and changes to `main` and release workflows. Consider an independent reviewer for production.
@@ -25,7 +27,7 @@ In [Actions variables](https://github.com/Kerrigan29a/pypi_tools/settings/variab
 
 ## Release one project
 
-Update the recipe's upstream version and pins. For packaging changes to an existing version increase `revision` to make a distinct `.postN` release. If shared launcher code or package documentation changes the wheel bytes, bump the revision of each affected recipe explicitly. Wait for the push's TestPyPI job, inspect the files, and test the package in a clean environment.
+Update the recipe's upstream version and pins. Review any plugin changes and refresh the [runtime digest](security.md#approve-the-launcher) in the recipe README after changing runtime settings or plugin bytes. For packaging changes to an existing version increase `revision` to make a distinct `.postN` release. If shared launcher code or package documentation changes the wheel bytes, bump the revision of each affected recipe explicitly. Wait for the push's TestPyPI job, inspect the files, and test the package in a clean environment.
 
 Tag the commit that actually changed the recipe relative to its first parent. A tagged merge commit must include that recipe change. Use the recipe directory name, `-v`, and the exact wheel version including any packaging revision. This example assumes the current commit changed `recipes/demo/` for version `1.2.3` with `revision=1`.
 

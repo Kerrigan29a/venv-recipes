@@ -9,7 +9,7 @@ The executable in each of six [gh-cli-bin 2.108.0 wheels](https://pypi.org/proje
 From the repository root, use Python 3.11 or later. This standalone program checks digests before opening either archive, compares binaries and lists other wheel entries without installing or running them.
 
 ```bash
-python3 -I examples/gh.py macosx_13_0_x86_64 --compare
+python3 -I recipes/gh/examples/gh.py macosx_13_0_x86_64 --compare
 ```
 
 | Target | Executable size in bytes | SHA-256 prefix in both sources |
@@ -35,7 +35,7 @@ This Bash example targets macOS 13 or later on Intel. The subshell removes its o
   trap 'rm -rf -- "$base"' EXIT
   export UV_NO_CACHE=1 UV_PYTHON_DOWNLOADS=never
   uv --offline venv --python "$(command -v python3)" "$base/.venv"
-  python3 -I examples/gh.py "$platform" --build "$base/wheels"
+  python3 -I recipes/gh/examples/gh.py "$platform" --build "$base/wheels"
   uv --offline pip install --python "$base/.venv/bin/python" \
     --no-index --no-deps "$base/wheels/gh_local-2.108.0-py3-none-$platform.whl"
 
@@ -76,7 +76,7 @@ gh attestation verify gh_2.108.0_macOS_amd64.zip --repo cli/cli \
   --source-ref refs/heads/trunk \
   --source-digest 2f28d66fec4786d7e0fe6e549407932b73435b81
 
-wheel=$(python3 -I -c 'import json; print(json.load(open("examples/gh-2.108.0.json"))["macosx_13_0_x86_64"]["wheel"])')
+wheel=$(python3 -I -c 'import json; print(json.load(open("recipes/gh/examples/gh-2.108.0.json"))["macosx_13_0_x86_64"]["wheel"])')
 pypi-attestations verify pypi \
   --repository https://github.com/conduit-intelligence/gh-cli-wheel "$wheel"
 ```

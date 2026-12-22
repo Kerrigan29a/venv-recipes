@@ -111,7 +111,7 @@ The certificate identified the shared workflow `charmbracelet/meta/.github/workf
 
 ## GitHub CLI 2.108.0
 
-All six archives matched the [official checksum list](https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_checksums.txt). The [earlier signature checks](../examples/README.md) covered the same upstream archives. The wheels below include embedded evidence.
+All six archives matched the [official checksum list](https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_checksums.txt). The [earlier signature checks](../recipes/gh/examples/README.md) covered the same upstream archives. The wheels below include embedded evidence.
 
 ### `local_gh-2.108.0-py3-none-macosx_13_0_arm64.whl`
 

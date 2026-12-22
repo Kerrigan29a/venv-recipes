@@ -3,20 +3,37 @@
 The runtime keeps build, module and telemetry files in the environment.
 """
 
-from wheel_recipes import SDK, Package
+from wheel_recipes import SDK, Package, Runtime
 
 version = "1.27.5"
 
 
 def go(platform: str, sha256: str) -> SDK:
-    return SDK(f"https://go.dev/dl/go{version}.{platform}.tar.gz", "go", "go", sha256)
+    return SDK(
+        f"https://go.dev/dl/go{version}.{platform}.tar.gz",
+        "go",
+        ("go", "gofmt"),
+        sha256,
+    )
 
 
 recipe = Package(
     name="local-go",
     version=version,
-    revision=2,
-    runtime="go",
+    revision=3,
+    runtime=Runtime(
+        directories={
+            "GOPATH": "data/go",
+            "GOMODCACHE": "cache/mod",
+            "GOCACHE": "cache/build",
+            "GOTMPDIR": "tmp",
+            "TEST_TELEMETRY_DIR": "state/telemetry",
+        },
+        files={"GOENV": "config/env"},
+        always={"GOROOT": "{install}", "GOTOOLCHAIN": "local"},
+        # Downloaded module directories can be read-only.
+        writable_directories=True,
+    ),
     license="BSD-3-Clause",
     targets={
         "macosx_13_0_x86_64": go(

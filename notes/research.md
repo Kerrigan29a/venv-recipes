@@ -1,6 +1,6 @@
 # Native binaries in a disposable virtual environment
 
-Investigation from 18 December 2026, updated after the SDK experiments on 21 December. See [the standalone GitHub CLI comparison](../examples/README.md), [SDK instructions](../docs/recipes.md#sdks) and [distribution options](standards.md).
+Investigation from 18 December 2026, updated after the SDK experiments on 21 December. See [the standalone GitHub CLI comparison](../recipes/gh/examples/README.md), [SDK instructions](../docs/recipes.md#sdks) and [distribution options](standards.md).
 
 For one version per project, let the environment choose the executable. The key trust question is **when the user obtains the binary**. A pinned wheel hash covers everything inside that wheel. Anything fetched later needs an independent integrity check.
 
@@ -109,7 +109,7 @@ A temporary Elan install without profile changes used two stub executables. `ela
 
 | Program | State worth checking |
 |---|---|
-| GitHub CLI | `GH_CONFIG_DIR` controls configuration. Even `gh --version` created `~/.local/state/gh/device-id` in the test. The [example](../examples/README.md) redirects state and disables telemetry. [`gh auth login`](https://cli.github.com/manual/gh_auth_login) can store credentials in the OS keychain. |
+| GitHub CLI | `GH_CONFIG_DIR` controls configuration. Even `gh --version` created `~/.local/state/gh/device-id` in the test. The [example](../recipes/gh/examples/README.md) redirects state and disables telemetry. [`gh auth login`](https://cli.github.com/manual/gh_auth_login) can store credentials in the OS keychain. |
 | Node | On Unix, `nodeenv --python-virtualenv .venv --node=24.24.0 --isolate-npm` changes activation. Reactivate it. Other packages may need [npm cache, user configuration and prefix settings](https://docs.npmjs.com/cli/npm/). Project `node_modules` and installation scripts have independent effects. |
 | Go | Point [`GOPATH`, `GOCACHE` and `GOMODCACHE`](https://pkg.go.dev/cmd/go#hdr-Environment_variables) at absolute environment paths. [`GOTOOLCHAIN=local`](https://go.dev/doc/toolchain) prevents automatic compiler switching. Modules may still be downloaded. |
 | govm | Set `GOVM_ROOT="$PWD/.venv/govm"`, prepend `$GOVM_ROOT/bin` to `PATH` and use `govm use --no-path VERSION`. Removing the active version in 0.1.0 while another remains can call `use` with defaults that edit shell profiles. |

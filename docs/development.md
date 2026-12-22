@@ -2,6 +2,8 @@
 
 Write code, comments, CLI messages, documentation and research notes in English. Put supported workflows in `docs/`. Keep design tradeoffs, research and dated measurements in `notes/`.
 
+Keep all tool-specific code, documentation, examples and tests in `recipes/<project>/`. The shared engine and release planner work without a catalog. Use synthetic tools for engine tests. The [catalog test loader](../tests/test_catalog.py) includes each recipe's `test_*.py` modules in the normal test command. Test doubles can exercise hooks without downloading a release.
+
 Use an isolated environment. The `dev` dependency group pins the three checkers. Use `uv lock --check` to validate the lock file before running them. The `zstd` extra enables Zstandard archive tests on Python 3.11–3.13. On Python 3.14 and later this extra installs nothing.
 
 ```bash
@@ -24,7 +26,7 @@ uv run --locked --python 3.14 ty check --python-version 3.14 --error-on-warning
 uv run --locked --python 3.14 mypy --python-version 3.14
 ```
 
-Use fresh output directories for integration tests. A build intentionally refuses to overwrite a wheel. To validate a release, install the engine wheel in a separate environment and run the installed command outside the source tree. Check that the source distribution contains the recipes, examples, tests and guides. The source distribution excludes historical research notes and large local SDK artifacts. The standalone runtime ships with the generator. Each package description lives with its recipe.
+Use fresh output directories for integration tests. A build intentionally refuses to overwrite a wheel. To validate a release, install the engine wheel in a separate environment and run the installed command outside the source tree. Check that the source distribution contains the recipes, plugins, examples, tests and guides. The source distribution excludes historical research notes and large local SDK artifacts. The engine wheel contains the shared launcher. Each generated package ships only its declared settings and optional plugin alongside the launcher.
 
 ## Adding an archive format
 

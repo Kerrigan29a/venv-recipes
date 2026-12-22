@@ -4,7 +4,6 @@ import tarfile
 import zipfile
 from pathlib import Path
 
-from . import SDK_COMMANDS
 from .build import build
 from .loader import load
 from .verify import verify
@@ -27,6 +26,12 @@ def main() -> None:
     )
     pack.add_argument("--out-dir", type=Path, default=Path("dist"))
 
+    policy = commands.add_parser(
+        "runtime-hash",
+        help="Execute a trusted recipe and print its launcher policy SHA-256",
+    )
+    policy.add_argument("recipe", type=Path)
+
     audit = commands.add_parser(
         "verify", help="Reconstruct a wheel without running its recipe"
     )
@@ -39,10 +44,16 @@ def main() -> None:
         type=Path,
         help="Compare the package description with a trusted README.md",
     )
+    audit.add_argument(
+        "--runtime-sha256",
+        help="Independent policy digest for a wrapped command or SDK",
+    )
     kind = audit.add_mutually_exclusive_group(required=True)
     kind.add_argument("--binary", help="Expected executable path inside the archive")
     kind.add_argument(
-        "--sdk", choices=SDK_COMMANDS, help="Expected toolchain (requires --sha256)"
+        "--sdk",
+        metavar="COMMANDS",
+        help="Ordered comma-separated SDK commands (requires --sha256)",
     )
     trust = audit.add_mutually_exclusive_group(required=True)
     trust.add_argument("--sha256", help="Independently obtained SHA-256 of the archive")
@@ -62,7 +73,12 @@ def main() -> None:
 
     args = parser.parse_args()
     try:
-        if args.action == "build":
+        if args.action == "runtime-hash":
+            pin = load(args.recipe).runtime_sha256
+            if pin is None:
+                raise ValueError("This recipe has no runtime")
+            print(pin)
+        elif args.action == "build":
             package = load(args.recipe)
             platforms = list(package.targets) if args.all else [args.platform]
             for path, digest in build(package, platforms, args.from_dir, args.out_dir):
@@ -72,7 +88,8 @@ def main() -> None:
                 args.wheel,
                 args.archive,
                 args.binary,
-                sdk=args.sdk,
+                sdk=tuple(args.sdk.split(",")) if args.sdk is not None else None,
+                runtime_sha256=args.runtime_sha256,
                 readme=args.readme.read_text(encoding="utf-8") if args.readme else None,
                 sha256=args.sha256,
                 checksums=args.checksums,

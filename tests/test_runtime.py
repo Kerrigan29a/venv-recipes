@@ -5,13 +5,22 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import chdir, redirect_stdout
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from wheel_recipes import Asset, Package
-from wheel_recipes._runtime import clean, environment, ledger, run_lake, state_path
+from wheel_recipes import Asset, Package, Runtime
+from wheel_recipes._runtime import Launcher, state_path
 from wheel_recipes.runtime import runtime_files
+
+POLICY = Runtime(
+    directories={"DEMO_CACHE": "cache/demo"},
+    files={"DEMO_CONFIG": "settings/nested/file.ini"},
+    variables={"DEMO_UPDATE": "off"},
+    always={"DEMO_ROOT": "{install}", "DEMO_TOOLS": "local"},
+    cleanup_notice="Remember the external store.",
+    writable_directories=True,
+)
 
 
 class RuntimeTests(unittest.TestCase):
@@ -21,54 +30,38 @@ class RuntimeTests(unittest.TestCase):
         self.prefix = Path(tmp.name).resolve() / "environment with spaces"
         self.prefix.mkdir()
         (self.prefix / "pyvenv.cfg").touch()
+        self.launcher = Launcher.from_settings(
+            "local-demo", json.dumps(POLICY.settings()), False
+        )
+        self.root = state_path(self.prefix, self.launcher.name)
 
-    def clean(self, profile: str, *args: str) -> str:
+    def clean(self, *args: str) -> str:
         stream = io.StringIO()
         with (
             patch.object(sys, "prefix", str(self.prefix)),
             patch.object(sys, "argv", ["clean", *args]),
             redirect_stdout(stream),
         ):
-            clean("local-" + profile, profile)
+            self.launcher.clean()
         return stream.getvalue()
 
-    def test_scoped_paths(self) -> None:
-        cases = {
-            "gh": ("GH_CONFIG_DIR", "XDG_DATA_HOME", "XDG_STATE_HOME"),
-            "go": (
-                "GOPATH",
-                "GOMODCACHE",
-                "GOCACHE",
-                "GOENV",
-                "TEST_TELEMETRY_DIR",
-                "GOTMPDIR",
-            ),
-            "lean": ("ELAN_HOME", "MATHLIB_CACHE_DIR", "LAKE_CONFIG", "LAKE_CACHE_DIR"),
-            "rclone": ("RCLONE_CONFIG", "RCLONE_CACHE_DIR", "RCLONE_TEMP_DIR"),
-            "gum": ("TMPDIR", "TMP", "TEMP"),
-        }
-        original = dict(os.environ)
-        for profile, keys in cases.items():
-            root = state_path(self.prefix, "local-" + profile)
-            env = environment(root, profile)
-            for key in (*keys, "HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "TMPDIR"):
-                self.assertTrue(Path(env[key]).is_relative_to(root))
-        self.assertEqual(original, dict(os.environ))
-
     def test_preview_cache_and_all(self) -> None:
-        root = state_path(self.prefix, "local-rclone")
-        env = environment(root, "rclone")
-        settings = Path(env["RCLONE_CONFIG"])
+        original = dict(os.environ)
+        env = self.launcher.environment(self.root)
+        self.assertEqual(original, dict(os.environ))
+        settings = Path(env["DEMO_CONFIG"])
+        self.assertFalse(settings.exists())
         settings.write_text("test")
-        cache = Path(env["RCLONE_CACHE_DIR"]) / "scratch"
+        cache = Path(env["DEMO_CACHE"]) / "scratch"
         cache.touch()
-        self.assertIn("Preview", self.clean("rclone"))
+        cache.parent.chmod(0o500)
+        self.assertIn("Preview", self.clean())
         self.assertTrue(cache.exists())
-        self.clean("rclone", "--apply")
+        self.clean("--apply")
         self.assertTrue(settings.exists())
         self.assertFalse(cache.exists())
-        self.clean("rclone", "--all", "--apply")
-        self.assertFalse(root.exists())
+        self.assertIn("external store", self.clean("--all", "--apply"))
+        self.assertFalse(self.root.exists())
         self.assertTrue(self.prefix.exists())
 
     def test_refuse_redirected_paths(self) -> None:
@@ -77,88 +70,63 @@ class RuntimeTests(unittest.TestCase):
         marker = outside / "file"
         marker.touch()
         with self.assertRaises(SystemExit):
-            state_path(outside, "local-go")
-        root = state_path(self.prefix, "local-go")
-        root.mkdir(parents=True)
-        (root / "cache").symlink_to(outside, target_is_directory=True)
+            state_path(outside, "local-demo")
+        self.root.mkdir(parents=True)
+        (self.root / "cache").symlink_to(outside, target_is_directory=True)
         with self.assertRaises(SystemExit):
-            self.clean("go", "--apply")
+            self.clean("--apply")
         with self.assertRaises(SystemExit):
-            environment(root, "go")
-        self.clean("go", "--all", "--apply")
+            self.launcher.environment(self.root)
+        self.clean("--all", "--apply")
         self.assertTrue(marker.exists())
 
-    def test_record_only_new_unchanged_lake_files_in_this_project(self) -> None:
-        root = state_path(self.prefix, "local-lean")
-        env = environment(root, "lean")
-        project = self.prefix.parent / "project"
-        build = project / ".lake/build"
-        build.mkdir(parents=True)
-        previous = build / "existing"
-        previous.touch()
-        outside = project / "user-file"
-        outside.touch()
-        (build / "link").symlink_to(outside)
-        args = [
-            sys.executable,
-            "-c",
-            "from pathlib import Path; Path('.lake/build/new').touch(); Path('.lake/build/edit').touch()",
-        ]
-        with chdir(project):
-            self.assertEqual(run_lake(args, env, root), 0)
-        changed = build / "edit"
-        changed.write_text("updated")
-        journal = ledger(root, project)
-        entries = json.loads(journal.read_text())
-        self.assertEqual(set(entries), {".lake/build/new", ".lake/build/edit"})
-        entries[str(outside)] = entries[".lake/build/new"]
-        journal.write_text(json.dumps(entries))
-        self.clean("lean", "--project", str(project))
-        self.assertTrue((build / "new").exists())
-        self.clean("lean", "--project", str(project), "--apply")
-        self.assertFalse((build / "new").exists())
-        self.assertEqual(changed.read_text(), "updated")
-        self.assertTrue(previous.exists())
-        self.assertTrue(outside.exists())
-        self.assertTrue((build / "link").is_symlink())
-
-    def test_only_new_empty_lake_directories_are_removed(self) -> None:
-        root = state_path(self.prefix, "local-lean")
-        env = environment(root, "lean")
-        project = self.prefix.parent / "project"
-        project.mkdir()
-        args = [
-            sys.executable,
-            "-c",
-            "from pathlib import Path; Path('.lake/config/sub').mkdir(parents=True)",
-        ]
-        with chdir(project):
-            self.assertEqual(run_lake(args, env, root), 0)
-        self.clean("lean", "--project", str(project), "--apply")
-        self.assertFalse((project / ".lake").exists())
+    def test_reject_unsafe_settings(self) -> None:
+        for path in (
+            "",
+            "../escape",
+            "/tmp/file",
+            "cache//tmp",
+            "C:/file",
+            r"cache\file",
+            "x/./a",
+            "path/..",
+        ):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                Runtime(files={"OUT": path})
+        with self.assertRaises(ValueError):
+            Runtime(files={"NO=VALUE": "file"})
+        with self.assertRaises(ValueError):
+            Runtime(directories={"DIR": "one"}, files={"DIR": "two"})
+        with self.assertRaises(ValueError):
+            Runtime(variables={"VALUE": "a\x00b"})
 
     def test_script_boundary(self) -> None:
         tag = "win_amd64"
-        asset = Asset("https://example.org/demo.zip", "gh.exe", "LICENSE", "0" * 64)
-        with self.assertRaises(ValueError):
-            Package("local-gh", "1.2", "MIT", {tag: asset}, runtime="gum")
-        package = Package("local-gh", "1.2", "MIT", {tag: asset}, runtime="gh")
+        asset = Asset("https://example.org/demo.zip", "demo.exe", "LICENSE", "0" * 64)
+        package = Package("local-demo", "1.2", "MIT", {tag: asset}, runtime=Runtime())
         files = runtime_files(package, tag, "info")
         self.assertIn(
-            b"gh = _wheel_recipes_local_gh:run_0", files["info/entry_points.txt"]
+            b"demo = _wheel_recipes_local_demo:run_0", files["info/entry_points.txt"]
         )
-        self.assertIn(b"local-gh-clean =", files["info/entry_points.txt"])
-        compile(files["_wheel_recipes_local_gh.py"], "launcher", "exec")
+        self.assertIn(b"local-demo-clean =", files["info/entry_points.txt"])
+        compile(files["_wheel_recipes_local_demo/__init__.py"], "launcher", "exec")
+        self.assertFalse(any("plugin.py" in path for path in files))
+        conflict = Asset(asset.url, "local-demo-clean.exe", "LICENSE", "0" * 64)
+        with self.assertRaisesRegex(ValueError, "cleanup"):
+            Package(package.name, "1.2", "MIT", {tag: conflict}, runtime=Runtime())
 
     @unittest.skipUnless(os.name == "posix", "POSIX process replacement")
     def test_real_launcher(self) -> None:
-        exe = self.prefix / "share/wheel-recipes/local-gh/bin/gh"
+        exe = self.prefix / "share/wheel-recipes/local-demo/bin/demo"
         exe.parent.mkdir(parents=True)
-        exe.write_text('#!/bin/sh\necho "$1"\necho "$GH_CONFIG_DIR"\nexit 12\n')
+        exe.write_text(
+            '#!/bin/sh\necho "$1"\necho "$DEMO_CONFIG"\necho "$DEMO_ROOT"\necho "$DEMO_TOOLS"\necho "$DEMO_UPDATE"\nexit 12\n'
+        )
         exe.chmod(0o755)
         command = (
-            "import sys; from wheel_recipes._runtime import launch; "
-            f"sys.prefix = {str(self.prefix)!r}; launch('local-gh', 'gh', 'gh')"
+            "import sys; from wheel_recipes._runtime import Launcher; "
+            f"sys.prefix = {str(self.prefix)!r}; "
+            f"Launcher.from_settings('local-demo', {json.dumps(POLICY.settings())!r}, False).launch('demo')"
         )
         for optout in ("0", "1"):
             result = subprocess.run(
@@ -166,14 +134,18 @@ class RuntimeTests(unittest.TestCase):
                 env={
                     **os.environ,
                     "WHEEL_RECIPES_USE_SYSTEM": optout,
-                    "GH_CONFIG_DIR": "outside",
+                    "DEMO_CONFIG": "outside",
+                    "DEMO_UPDATE": "on",
                 },
                 capture_output=True,
                 text=True,
             )
             self.assertEqual(result.returncode, 12, result.stderr)
-            arg, config = result.stdout.splitlines()
+            arg, config, root, tools, update = result.stdout.splitlines()
             self.assertEqual(arg, "one argument")
             self.assertEqual(config == "outside", optout == "1")
+            self.assertEqual(Path(root), exe.parent.parent)
+            self.assertEqual(tools, "local")
+            self.assertEqual(update, "on" if optout == "1" else "off")
             if optout == "0":
                 self.assertTrue(Path(config).is_relative_to(self.prefix))

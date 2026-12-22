@@ -10,16 +10,19 @@ Use a reviewed copy of [Wheel Recipes](https://github.com/Kerrigan29a/pypi_tools
 
 ```bash
 python3.14 -m wheel_recipes build recipes/lean --platform macosx_13_0_x86_64 --out-dir dist/new
-wheel=dist/new/local_lean-4.37.1.post2-py3-none-macosx_13_0_x86_64.whl
+wheel=dist/new/local_lean-4.37.1.post3-py3-none-macosx_13_0_x86_64.whl
 ```
 
 Add `--from-dir inputs` to reuse local originals with their exact filenames. For the [optional verification](https://github.com/Kerrigan29a/pypi_tools/blob/main/docs/security.md), obtain the original archive independently and put it in `inputs/`. Compare the tar.zst digest with the corresponding asset in the [upstream release data](https://api.github.com/repos/leanprover/lean4/releases/tags/v4.37.1). On Python 3.11–3.13 install the generator with its zstd extra. Python 3.14 and newer use the standard library decoder where available.
 
+The runtime digest below covers the distribution name, launcher settings and any plugin source. Get it from an independently reviewed copy of this recipe before trusting a downloaded wheel. Review [plugin.py](https://github.com/Kerrigan29a/pypi_tools/blob/main/recipes/lean/plugin.py) as well. It runs with your permissions when you invoke the installed tool or its cleaner.
+
 ```bash
 python3.14 -m wheel_recipes verify "$wheel" \
   --archive inputs/lean-4.37.1-darwin.tar.zst \
+  --runtime-sha256 da48268044a46d124942f984a0d94959896c534ce97b3a7b7a6be8390ae7a213 \
   --readme recipes/lean/README.md \
-  --sdk lean --sha256 ec5de78c1ee5749b68de230e7181211d99ab79517b674d63f05ddeee94682b27 \
+  --sdk lean,lake,leanc,leanchecker,leanmake --sha256 ec5de78c1ee5749b68de230e7181211d99ab79517b674d63f05ddeee94682b27 \
   --requirements dist/new/lean-verified.txt
 
 uv --offline --no-cache --no-python-downloads venv --python python3.14 .venv-lean
