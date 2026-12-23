@@ -88,7 +88,7 @@ ZIP and tar.gz use the standard library. To measure a tar.zst archive on Python 
 
 ## Interactive progress
 
-Managers install `ansi-footer==0.5.0` on Python 3.9 and newer. A fresh install keeps a four-step result on interactive standard error. The header identifies the upstream tool, version and platform.
+Managers install `ansi-footer==0.6.0` on Python 3.9 and newer. A fresh install keeps a four-step result on interactive standard error. The header identifies the upstream tool, version and platform.
 
 | Step | What it measures |
 |---|---|
@@ -97,11 +97,11 @@ Managers install `ansi-footer==0.5.0` on Python 3.9 and newer. A fresh install k
 | `Extract` | Count files written to the staging directory and build their inventory. |
 | `Check files` | Read the installed files and compare their contents, paths and executable bits with the inventory. |
 
-The live footer refreshes about ten times per second, including during network waits. The spinner and elapsed time can advance while the last measured count stays still. Short or narrow terminals and standalone checks show the active task. A quick check of a single executable generally finishes before the renderer loads.
+One footer uses the library’s native progress bars and refreshes about ten times per second, including during network waits. A gray dot marks each pending step. Only the marker takes the tree color. A spinner marks the active step. When space is limited, the footer shows just that step and restores the tree as space returns. A quick executable check generally finishes before the renderer loads.
 
-The transfer percentage includes bytes kept across retries. The rate measures only bytes received since the most recent request. If the total is unknown, the display reports the amount received. Extraction counts files without a preliminary scan. A full file check uses the expected inventory count. Reaching 100% only completes the count. The manager still compares digests and activates the release before reporting success.
+The transfer percentage includes bytes kept across retries. Speed and ETA use only bytes received since the latest request. During backoff the count stays visible alongside a retry countdown. An unknown total still allows a count and a rate. Extraction counts files without a preliminary scan. A full file check also shows the expected inventory count. File sizes vary too much for a meaningful ETA based on counts alone. Reaching 100% only completes the count. The manager still compares digests and activates the release before reporting success.
 
-Progress uses interactive standard error. The default uses uncolored Unicode or ASCII if required by the stream encoding. Set `VENV_RECIPES_PROGRESS` to `dark`, `light` or `ascii` for a specific appearance, `plain` for a text counter or `off` for silence. A nonempty `NO_COLOR` suppresses color. The manager never probes terminal input. An unavailable renderer falls back to text. A redirected standard error or `TERM=dumb` disables progress. JSON and other command results go to standard output. Presentation failures never authorize downloaded bytes or change verification results.
+Progress uses interactive standard error. The default `auto` mode uses the dark palette on an interactive Unicode terminal and falls back to ASCII when necessary. Set `VENV_RECIPES_PROGRESS` to `dark`, `light` or `ascii` for a specific appearance, `plain` for a text counter or `off` for silence. A nonempty `NO_COLOR` suppresses color. The manager never probes terminal input. An unavailable renderer falls back to text. A redirected standard error or `TERM=dumb` disables progress. JSON and other command results go to standard output. Presentation failures never authorize downloaded bytes or change verification results.
 
 The independent generator has no display dependency. Its `fetch`, `sdk-lock`, `snapshot` and `audit` commands default to plain progress. To use the footer there, install the reviewed renderer in the generator environment and set `VENV_RECIPES_PROGRESS=ansi-footer`. The generator never loads packages from the environment under inspection.
 

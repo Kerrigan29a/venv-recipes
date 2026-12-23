@@ -4,7 +4,7 @@ Write code, comments, CLI messages, documentation and research notes in English.
 
 Keep all tool-specific code, documentation and tests in `recipes/<project>/`. The shared engine and release planner work without a catalog. Use synthetic tools for engine tests. The [catalog test loader](../tests/test_catalog.py) includes each recipe's `test_*.py` modules in the normal test command. Test doubles can exercise hooks without downloading a release.
 
-Use an isolated environment. The `dev` dependency group pins the three checkers. Use `uv lock --check` to validate the lock file before running them. The `zstd` extra enables Zstandard archive tests on Python 3.11–3.13. On Python 3.14 and later this extra installs nothing.
+Use an isolated environment. The `dev` dependency group pins Ruff, ty, mypy and the public `ansi-footer` release used by the terminal tests. The generator itself has no runtime dependency on the renderer. Use `uv lock --check` to validate the lock file before running them. The `zstd` extra enables Zstandard archive tests on Python 3.11–3.13. On Python 3.14 and later this extra installs nothing.
 
 ```bash
 uv sync --locked --python 3.11 --extra zstd

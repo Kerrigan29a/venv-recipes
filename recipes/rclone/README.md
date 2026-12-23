@@ -9,7 +9,7 @@ Use Python 3.9 or newer. The package version identifies the manager, independent
 ```sh
 uv venv .venv
 source .venv/bin/activate
-uv --no-config pip install --only-binary=:all: ansi-footer==0.5.0
+uv --no-config pip install --only-binary=:all: ansi-footer==0.6.0
 uv --no-config pip install --default-index https://test.pypi.org/simple/ --only-binary=:all: --no-deps venv-rclone==0.3.0
 rclone version
 ```
@@ -20,7 +20,7 @@ Installing by name trusts the manager and its dependencies. For [installation by
 
 On first installation, `Check SHA-256` verifies the archive before extraction. `Check files` then reads the installed files and compares them with the inventory. A resumed download counts saved bytes in the percentage and only new bytes in the speed.
 
-Progress uses `ansi-footer` on interactive standard error. Set `VENV_RECIPES_PROGRESS` to `dark`, `light` or `ascii` for a specific appearance, `plain` for a text counter or `off` for silence. Redirecting standard error disables the display.
+Progress uses `ansi-footer` on interactive standard error. Set `VENV_RECIPES_PROGRESS` to `auto` (default), `dark`, `light`, `ascii`, `plain` for a text counter or `off` for silence. Set `NO_COLOR=1` to keep Unicode without color. Redirecting standard error disables the display.
 
 ## Manage versions
 

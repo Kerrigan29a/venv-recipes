@@ -7,6 +7,18 @@ resolution-markers = [
 ]
 
 [[package]]
+name = "ansi-footer"
+version = "0.6.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "wcwidth" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/9d/dc/325eb1bedfd6930491eacbd77a71f17dbd2444bac8c11dbaf72ab829c689/ansi_footer-0.6.0.tar.gz", hash = "sha256:7c5541edeed3c9d8f8c5ae040eaf142b1816c9a2ac4217c5af59d2c487d9714d" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/6f/6d/b2d37ad830cdcc9e50c425065412e80758de46bab18ef9af1e0bb5b31dbe/ansi_footer-0.6.0-py3-none-any.whl", hash = "sha256:9da4be0d1060d43fd62cced4225fddec5fd14e4e67ef12f29b09c7b958db4e88" },
+]
+
+[[package]]
 name = "ast-serialize"
 version = "0.13.1"
 source = { registry = "https://pypi.org/simple" }
@@ -414,6 +426,7 @@ zstd = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "ansi-footer" },
     { name = "mypy" },
     { name = "ruff" },
     { name = "ty" },
@@ -425,7 +438,17 @@ provides-extras = ["zstd"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "ansi-footer", specifier = "==0.6.0" },
     { name = "mypy", specifier = "==2.5.0" },
     { name = "ruff", specifier = "==0.17.8" },
     { name = "ty", specifier = "==1.5.0" },
+]
+
+[[package]]
+name = "wcwidth"
+version = "0.8.5"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/66/55/6f6b20e3437c832ec6d9cb02ac7555046f2836a89d593530a5895420bf69/wcwidth-0.8.5.tar.gz", hash = "sha256:720336056169eac7744c5a84165d563cc6f569652615071cbfd575f131e7537f" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/2e/b6/138605bb73076873eb382840af4239127d197bbc3d43e7743e15e80278b0/wcwidth-0.8.5-py3-none-any.whl", hash = "sha256:04c88cff9dc3766fe621898afcaff8af3d803b4268804c348f6d973d61e862dc" },
 ]

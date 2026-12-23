@@ -12,7 +12,7 @@ from venv_recipes.manager import manifest, render_manager
 from venv_recipes.wheel import digest
 
 SHA = "b" * 64
-DEPS = f"ansi-footer==0.5.0 --hash=sha256:{SHA}\nwcwidth==0.8.5 --hash=sha256:{SHA}\n"
+DEPS = f"ansi-footer==0.6.0 --hash=sha256:{SHA}\nwcwidth==0.8.5 --hash=sha256:{SHA}\n"
 
 
 class ReviewTests(unittest.TestCase):
@@ -72,7 +72,7 @@ class ReviewTests(unittest.TestCase):
 
     def test_decoder_version_marker_and_hash_are_required(self) -> None:
         decoder = 'decoder==1.2; python_version < "3.14"'
-        headers = f"Name: demo\nRequires-Dist: ansi-footer==0.5.0\nRequires-Dist: {decoder}\n".encode()
+        headers = f"Name: demo\nRequires-Dist: ansi-footer==0.6.0\nRequires-Dist: {decoder}\n".encode()
         lock = f"{decoder} --hash=sha256:{SHA}\n"
         review.check_dependencies(headers, DEPS + lock)
         for invalid in (

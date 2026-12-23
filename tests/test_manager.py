@@ -17,7 +17,7 @@ from dataclasses import replace
 from email.message import Message
 from http.client import HTTPMessage
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 from urllib.response import addinfourl
 
 from venv_recipes import GitHubReleases, Manager, Package, Runtime, SDKTemplate
@@ -142,7 +142,7 @@ class ManagerTests(unittest.TestCase):
             info = z.read(prefix + "METADATA").decode()
             self.assertIn("Project-URL: Upstream releases, " + RELEASE, info)
             self.assertEqual(info.count("Requires-Dist:"), 1)
-            self.assertIn("Requires-Dist: ansi-footer==0.5.0\n", info)
+            self.assertIn("Requires-Dist: ansi-footer==0.6.0\n", info)
             self.assertIn("Root-Is-Purelib: true", z.read(prefix + "WHEEL").decode())
             scripts = z.read(prefix + "entry_points.txt").decode()
             for name in ("tool", "other", PROJECT + "-clean", PROJECT):
@@ -430,10 +430,14 @@ class ManagerTests(unittest.TestCase):
             optional.assert_called_once_with("ansi_footer")
             optional.return_value.Footer.assert_called_once_with(
                 stream=stream,
-                style=optional.return_value.DEFAULT_STYLE,
+                style=ANY,
+                layout=ANY,
                 clear_on_exit=False,
             )
-            optional.return_value.Footer.return_value.finish.assert_called_once()
+            api = optional.return_value
+            api.auto_refresh.assert_called_once_with(api.Footer.return_value)
+            api.auto_refresh.return_value.__exit__.assert_called_once()
+            api.Footer.return_value.__exit__.assert_called_once()
             self.assertEqual(output.getvalue(), "")
 
     def test_presentation_failure_does_not_skip_integrity_checks(self) -> None:

@@ -89,8 +89,8 @@ jobs:
         run: uv run --no-project --python 3.14 python -W error -m unittest discover -s tests -p test_integrity.py -v
       - name: Exercise interrupted downloads and range validation
         run: uv run --no-project --python 3.14 python -W error -m unittest discover -s tests -p test_transfer.py -v
-      - name: Check live progress and concurrent terminal output
-        run: uv run --no-project --python 3.14 python -W error -m unittest -v tests.test_progress tests.test_terminal
+      - name: Check live progress with the locked PyPI renderer
+        run: uv run --locked --only-group dev --python 3.14 python -W error -m unittest -v tests.test_progress tests.test_terminal
       - name: Install an isolated compatibility interpreter
         run: uv python install --no-bin 3.9
       - name: Install and verify a synthetic manager on Python 3.9 and 3.14

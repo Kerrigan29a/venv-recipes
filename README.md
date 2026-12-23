@@ -18,7 +18,7 @@ uv pip install --only-binary=:all: "<package>==<version>"
 python -m pip install --only-binary=:all: "<package>==<version>"
 ```
 
-**TestPyPI** can have a preview while a new project is waiting for publication on PyPI. Confirm the release on [TestPyPI](https://test.pypi.org/) first. Install the dependencies listed in the recipe from PyPI. The 0.3.0 managers use `ansi-footer==0.5.0`. A recipe may also require a decoder. Then install only the preview wheel from TestPyPI.
+**TestPyPI** can have a preview while a new project is waiting for publication on PyPI. Confirm the release on [TestPyPI](https://test.pypi.org/) first. Install the dependencies listed in the recipe from PyPI. The 0.3.0 managers use `ansi-footer==0.6.0`. A recipe may also require a decoder. Then install only the preview wheel from TestPyPI.
 
 ```sh
 uv --no-config pip install --default-index https://test.pypi.org/simple/ --only-binary=:all: --no-deps "<package>==<version>"
