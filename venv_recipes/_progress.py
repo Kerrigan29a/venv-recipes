@@ -75,10 +75,13 @@ class Progress:
         self.origin = origin
 
     def retry(self, delay: float) -> None:
+        # A retry may fail before transfer() receives a new starting offset.
+        # Only a full restart discards the previous transfer's progress.
+        if not delay:
+            self.offset = None
         partial = self.current if self.offset is not None else 0
-        total = self.phase[1] if partial else 0
+        total = self.phase[1] if self.offset is not None else 0
         self.done = ()
-        self.offset = None
         message = f"Retrying in {delay:g}s" if delay else "Restarting download"
         self.update(message, partial, total, "bytes" if partial else "", retry_in=delay)
 

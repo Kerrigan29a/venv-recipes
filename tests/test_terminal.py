@@ -83,6 +83,25 @@ class TerminalTests(unittest.TestCase):
             task.received(1024 * MIB)
             self.assertEqual(task.done, (("Download", "1.0 GiB"),))
 
+    def test_consecutive_connection_failures_keep_the_confirmed_offset(self) -> None:
+        with Progress(name="tool") as task:
+            task.install("2.0", "the lock")
+            task.transfer(0)
+            task.update("Download", 5 * MIB, 10 * MIB, "bytes")
+            assert task.display is not None
+            for delay in (1, 2, 4):
+                # The next attempt can fail before the server sends any headers.
+                task.retry(delay)
+                (line,) = task.display.active.view(100, af.DEFAULT_STYLE)
+                self.assertIn("5.0/10.0 MiB", line)
+                self.assertIn("50%", line)
+                self.assertNotIn("/s", line)
+            task.retry(0)
+            task.retry(1)
+            (line,) = task.display.active.view(100, af.DEFAULT_STYLE)
+            self.assertIn("0 B", line)
+            self.assertNotIn("50%", line)
+
     def test_each_sample_reaches_the_meter_and_no_count_implies_success(self) -> None:
         with Progress(name="tool") as task:
             task.install("2.0", "the lock")
