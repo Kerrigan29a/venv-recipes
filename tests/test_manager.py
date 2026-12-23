@@ -158,10 +158,11 @@ class ManagerTests(unittest.TestCase):
                 for path in z.namelist()
                 if not path.endswith("/RECORD")
             }
-        for path in (
-            "unsafe.pth",
-            "_venv_recipes_demo_manager/_download.py",
-            "_venv_recipes_demo_manager/plugin.py",
+        for path, error in (
+            ("unsafe.pth", "Unexpected or duplicate manager entries"),
+            ("_venv_recipes_demo_manager/_download.py", "canonical"),
+            ("_venv_recipes_demo_manager/_terminal.py", "canonical"),
+            ("_venv_recipes_demo_manager/plugin.py", "SHA-256 mismatch: plugin"),
         ):
             with self.subTest(path=path):
                 data = pack(
@@ -169,7 +170,7 @@ class ManagerTests(unittest.TestCase):
                     "demo_manager-1.2.3.dist-info",
                 )
                 wheel.write_bytes(data)
-                with self.assertRaisesRegex(ValueError, "canonical|plugin"):
+                with self.assertRaisesRegex(ValueError, error):
                     verify_manager(wheel, self.manifest_pin, README)
 
     def test_pins_bind_release_policy_and_platforms(self) -> None:

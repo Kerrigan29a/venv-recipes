@@ -97,7 +97,7 @@ Managers install `ansi-footer==0.5.0` on Python 3.9 and newer. A fresh install k
 | `Extract` | Count files written to the staging directory and build their inventory. |
 | `Check files` | Read the installed files and compare their contents, paths and executable bits with the inventory. |
 
-Short or narrow terminals and standalone checks show the active task. A quick check of a single executable generally finishes before the renderer loads.
+The live footer refreshes about ten times per second, including during network waits. The spinner and elapsed time can advance while the last measured count stays still. Short or narrow terminals and standalone checks show the active task. A quick check of a single executable generally finishes before the renderer loads.
 
 The transfer percentage includes bytes kept across retries. The rate measures only bytes received since the most recent request. If the total is unknown, the display reports the amount received. Extraction counts files without a preliminary scan. A full file check uses the expected inventory count. Reaching 100% only completes the count. The manager still compares digests and activates the release before reporting success.
 

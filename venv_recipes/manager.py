@@ -18,6 +18,21 @@ from .wheel import MAX_WHEEL, digest, pack, wheel_name
 
 SOURCE = "https://github.com/Kerrigan29a/venv-recipes"
 SCHEMA = 4
+_RUNTIME_FILES = (
+    "_runtime.py",
+    "archives.py",
+    "_sdk_tree.py",
+    "_download.py",
+    "_transfer.py",
+    "_progress.py",
+    "_terminal.py",
+    "_releases.py",
+    "_manager.py",
+    "_selection.py",
+    "_commands.py",
+    "_parallel.py",
+    "_binary.py",
+)
 
 
 def module_name(name: str) -> str:
@@ -158,22 +173,8 @@ def render_manager(package: Package) -> tuple[str, bytes]:
         ).encode(),
         f"{info}/upstream.json": raw,
     }
-    parts = (
-        "_runtime.py",
-        "archives.py",
-        "_sdk_tree.py",
-        "_download.py",
-        "_transfer.py",
-        "_progress.py",
-        "_releases.py",
-        "_manager.py",
-        "_selection.py",
-        "_commands.py",
-        "_parallel.py",
-        "_binary.py",
-    )
     root = Path(__file__).parent
-    for part in parts:
+    for part in _RUNTIME_FILES:
         files[f"{module}/{part}"] = (root / part).read_text(encoding="utf-8").encode()
     if package.runtime.plugin is not None:
         files[f"{module}/plugin.py"] = package.runtime.plugin.encode()
@@ -200,7 +201,8 @@ def verify_manager(wheel: Path, manifest_sha256: str, readme: str) -> str:
         raise ValueError("Expected a universal Python wheel")
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         names = archive.namelist()
-        if len(names) > 20 or len(names) != len(set(names)):
+        # Five dist-info files including RECORD, __init__.py and an optional plugin.
+        if len(names) > len(_RUNTIME_FILES) + 7 or len(names) != len(set(names)):
             raise ValueError("Unexpected or duplicate manager entries")
 
         def read(path: str) -> bytes:

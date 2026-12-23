@@ -43,6 +43,16 @@ The local replay used the official archive and a simulated connection failure. C
 - **Units.** The demo archive has 15,944,025 bytes. Breaking at byte 7,972,012 produced `7/16 MiB` and `43%` when the manager rounded down the numerator and rounded up the denominator. The transfer was 49.999997% complete. Calculate the ratio in bytes, format the units at display time and reserve 100% for the exact end.
 - **Resume.** At a simulated offset of 500 MiB in a 1,000 MiB archive, the next 20 MiB took two seconds. A new bar initialized with the saved bytes estimated two seconds left. The observed 10 MiB/s implies 48 seconds. The absolute offset belongs in the bar. Only bytes received in the current attempt belong in the rate. Suppress unsupported estimates, including an overall ETA for sequential stages of unknown duration.
 
+## Keeping the terminal responsive
+
+A blocking read can leave a callback-driven display frozen. A dedicated thread in [`Live`](../venv_recipes/_terminal.py) wakes on a monotonic 100 ms schedule or when it receives a line. It skips missed frames. The hashing pool can be busy, even with one worker, without occupying the terminal thread. The interval is a target. A slow terminal or a long native operation holding the GIL can delay a frame.
+
+[`Progress`](../venv_recipes/_progress.py) updates the current widget under the same lock used to read the tree. Each counter holds its latest value. Even the last update before a pause must reach that widget. Only complete messages use a queue. The writer prints them between frames in arrival order, including when standard output and standard error share a terminal.
+
+A parent task can lend a slot and its writer to an inner operation. Only the owner drains the queue, finishes the footer and joins the writer. Join outside the widget lock. The CLI then emits its result or starts the native command. While a footer is live, use `live.message(text)` for notices. Direct `print` calls and subprocesses inheriting the terminal bypass this coordination. Capture their output or wait for the footer to finish. Leave the global Python streams alone.
+
+In a local replay the one-second retry produced ten frames and one connection-loss notice. [Concurrency tests](../tests/test_terminal.py) cover an occupied pool, simultaneous producers on both streams, a broken display and shutdown. Tests use events to check progress independently of machine speed.
+
 ## Boundaries
 
 Keep the display on interactive standard error. Preserve program output, JSON, exit codes and a quiet fast path. Let the library handle terminal geometry and cleanup. Avoid the examples' automatic background probe in a launcher because [the probe reads standard input](https://github.com/Kerrigan29a/py_ansi_footer/blob/6f2c35a21ad92098590a3d2cbf73929f9a81e9c5/README.md#detecting-the-terminal-background) before the program runs. Keep the terminal title unchanged.

@@ -10,9 +10,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from importlib import import_module
 from types import ModuleType, TracebackType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ._sdk_tree import MIB
+
+if TYPE_CHECKING:
+    from ._terminal import Live
 
 CHECK_HASH = "Check SHA-256"
 CHECK_FILES = "Check files"
@@ -27,7 +30,7 @@ def size(n: int) -> str:
     return f"{n / MIB:.1f} MiB"
 
 
-@dataclass(frozen=True)
+@dataclass
 class _Bytes:
     """An ansi-footer widget. The bar uses bytes, the text uses readable units."""
 
@@ -93,17 +96,19 @@ class Progress:
         self.name = name
         self.host = host
         self.version = ""
-        self.label = ""
-        self.total = self.current = self.width = 0
+        self.phase = ("", 0, "", False)
+        self.current = self.width = 0
         self.last = 0.0
         self.done: tuple[tuple[str, str], ...] = ()
         self.origin = ""
         self.selected = False
         self.transfer_start: tuple[int, float] | None = None
         self.api: ModuleType | None = None
-        self.footer: Any = None
+        self.live: Live | None = None
+        self.owns_writer = False
         self.root: Any = None
         self.group: Any = None
+        self.active: Any = None
         self.rows: list[Any] = []
 
     def __enter__(self) -> Progress:
@@ -173,11 +178,18 @@ class Progress:
             style = api.DarkStyle() if self.mode == "dark" else api.LightStyle()
         footer = api.Footer(stream=self.stream, style=style, clear_on_exit=False)
         if footer.supports_live_rendering:
-            self.api = api
-            self.footer = footer
-            self.root = footer.add(api.Slot())
-            self.group = api.Group("", show_marker=False)
-            self.rows = [self.group.add(api.Slot()) for _ in _STEPS]
+            from ._terminal import Live
+
+            self.owns_writer = True
+            self.attach(api, Live(footer), footer.add(api.Slot()))
+
+    def attach(self, api: ModuleType, live: Live, slot: Any) -> None:
+        """A larger task can supply a slot in its own running footer."""
+        self.api = api
+        self.live = live
+        self.root = slot
+        self.group = api.Group("", show_marker=False)
+        self.rows = [self.group.add(api.Slot()) for _ in _STEPS]
 
     def _detail(self, now: float) -> str:
         if self.transfer_start is None:
@@ -193,32 +205,51 @@ class Progress:
     ) -> None:
         if not self.enabled:
             return
-        self.current = current
         now = time.monotonic()
-        changed = (label, total) != (self.label, self.total)
-        if not changed and now - self.last < 0.15 and not (total and current == total):
+        known = 0 < total and current <= total
+        phase = (label, total, unit, known)
+        first = not self.phase[0]
+        self.current = current
+        refresh = (
+            phase != self.phase
+            or now - self.last >= 0.15
+            or (known and current == total)
+        )
+        if not refresh and self.live is None:
             return
-        self.last = now
+        if refresh:
+            self.last = now
         try:
-            if not self.label:
+            if first and self.api is None:
                 self._open()
-            self.label, self.total = label, total
+            self.phase = phase
             counter = f"{current}/{total}" if total else str(current)
             text = f"{label}  {counter} {unit}" if unit else label
             if unit == "bytes":
                 text = f"{label}  {size(current)}" + (
                     f" / {size(total)}" if total else ""
                 )
-            if self.api is None:
+            if self.api is None or self.live is None:
                 columns = max(1, shutil.get_terminal_size().columns - 1)
                 text = text[:columns]
                 self.stream.write("\r" + text.ljust(min(self.width, columns)))
                 self.stream.flush()
                 self.width = len(text)
                 return
-            if total and current <= total and unit == "bytes":
+            if not known and unit == "bytes" and self.transfer_start:
+                text += f"    {self._detail(now)}"
+            if not refresh:
+                # Throttle layout work only. A read might block after this sample.
+                with self.live.lock:
+                    if isinstance(self.active, _Bytes):
+                        self.active.current = current
+                        self.active.detail = self._detail(now)
+                    else:
+                        self.active.update(current if known else text)
+                return
+            if known and unit == "bytes":
                 active = _Bytes(label, current, total, self._detail(now))
-            elif total and current <= total:
+            elif known:
                 active = self.api.Progress(
                     label=label,
                     total=total,
@@ -229,11 +260,12 @@ class Progress:
                     show_percent=True,
                 )
             else:
-                if unit == "bytes" and self.transfer_start:
-                    text += f"    {self._detail(now)}"
                 active = self.api.Status(text, show_elapsed=False)
-            self._layout(self.api, active)
-            self.footer.render()
+            with self.live.lock:
+                self.active = active
+                self._layout(self.api, active)
+            if first and self.owns_writer:
+                self.live.start()
         except Exception:
             self.close(broken=True)
 
@@ -277,7 +309,7 @@ class Progress:
         if not self.origin or self.api is None or (error is None and not self.selected):
             return
         message = (
-            self.label
+            self.phase[0]
             if error is not None
             else f"{CHECK_FILES:<15}{self.current} verified"
         )
@@ -300,14 +332,16 @@ class Progress:
             return
         self.enabled = False
         try:
-            if self.footer is not None:
+            if self.live is not None:
                 try:
-                    if broken:
-                        self.root.clear()
-                    else:
-                        self._summary(error)
+                    with self.live.lock:
+                        if broken:
+                            self.root.clear()
+                        else:
+                            self._summary(error)
                 finally:
-                    self.footer.finish()
+                    if self.owns_writer:
+                        self.live.close()
             elif self.width:
                 self.stream.write("\r" + " " * self.width + "\r")
                 self.stream.flush()

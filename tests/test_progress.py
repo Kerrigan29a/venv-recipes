@@ -8,6 +8,7 @@ from unittest.mock import Mock, call, patch
 
 from venv_recipes._progress import Progress, _Bytes, byte_counter
 from venv_recipes._sdk_tree import MIB
+from venv_recipes._terminal import Live
 
 
 class Terminal(io.StringIO):
@@ -77,8 +78,42 @@ class ProgressTests(unittest.TestCase):
             slot.set.call_args_list[1:3],
             [call(_Bytes("Download", 10, 25)), call(_Bytes("Download", 25, 25))],
         )
-        self.assertEqual(footer.render.call_count, 5)
+        footer.render.assert_called()
         footer.finish.assert_called_once()
+
+    def test_nested_steps_share_the_outer_writer_until_the_task_finishes(self) -> None:
+        footer = Mock()
+        slot = Mock()
+        with closing(Live(footer)) as live:
+            live.start()
+            with Progress(name="tool") as progress:
+                progress.attach(self.api, live, slot)
+                progress.install("1.2.3", "upstream")
+                progress.update("Check files", 2, 2, "files")
+                progress.selected = True
+            self.renderer.assert_not_called()
+            self.api.Group.return_value.finish_as_success.assert_called_once()
+            slot.set.assert_called()
+            footer.finish.assert_not_called()
+            live.message("A later phase is still running.")
+        self.assertEqual(self.err.getvalue(), "A later phase is still running.\n")
+        footer.finish.assert_called_once()
+
+    def test_last_sample_before_a_stall_survives_without_another_update(self) -> None:
+        with patch("time.monotonic", return_value=2.0), Progress() as progress:
+            progress.update("Download", 0, 1000, "bytes")
+            slot = self.api.Footer.return_value.add.return_value
+            bar = slot.set.call_args.args[0]
+            for n in range(1, 900):
+                progress.update("Download", n, 1000, "bytes")
+            self.assertEqual(bar.current, 899)
+            slot.set.assert_called_once()
+            progress.update("Extract", 0, unit="files")
+            progress.update("Extract", 23, unit="files")
+            self.api.Status.return_value.update.assert_called_with("Extract  23 files")
+            progress.update("Check files", 0, 23, "files")
+            progress.update("Check files", 21, 23, "files")
+            self.api.Progress.return_value.update.assert_called_with(21)
 
     def test_display_failure_cannot_mask_the_original_error(self) -> None:
         footer = self.api.Footer.return_value
