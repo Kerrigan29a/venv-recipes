@@ -77,16 +77,20 @@ class TransferTests(unittest.TestCase):
             response(DATA[3:], 206, Content_Range="bytes 3-9/10"),
         ]
         download(URL, digest(DATA), self.dest, 32, self.guard, 120, progress)
-        progress.update.assert_has_calls(
+        self.assertEqual(
+            progress.method_calls,
             [
-                call("Downloading SDK", 0, 10, "bytes"),
-                call("Downloading SDK", 3, 10, "bytes"),
-                call("Retrying in 1s"),
-                call("Resuming SDK download", 3, 10, "bytes"),
-                call("Resuming SDK download", 10, 10, "bytes"),
-                call("Checking archive SHA-256", 0, 10, "bytes"),
-                call("Checking archive SHA-256", 10, 10, "bytes"),
-            ]
+                call.transfer(0),
+                call.update("Download", 0, 10, "bytes"),
+                call.update("Download", 3, 10, "bytes"),
+                call.retry(1),
+                call.transfer(3),
+                call.update("Resume", 3, 10, "bytes"),
+                call.update("Resume", 10, 10, "bytes"),
+                call.received(10),
+                call.update("Check SHA-256", 0, 10, "bytes"),
+                call.update("Check SHA-256", 10, 10, "bytes"),
+            ],
         )
 
     def test_weak_etag_is_never_an_if_range_validator(self) -> None:

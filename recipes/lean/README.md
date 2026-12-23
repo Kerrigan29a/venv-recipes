@@ -21,7 +21,9 @@ The example uses a Python 3.14 build with `compression.zstd`. For TestPyPI on Py
 
 Installing by name trusts the manager and its dependencies. For [installation by hash](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/security.md#install-from-an-approved-lock), obtain [requirements.txt](https://github.com/Kerrigan29a/venv-recipes/blob/main/recipes/lean/requirements.txt) from a reviewed commit matching this release before running any package code.
 
-Interactive progress uses `ansi-footer` on standard error. Set `VENV_RECIPES_PROGRESS=plain` for a text counter or `VENV_RECIPES_PROGRESS=off` for silence. Redirecting standard error disables the display.
+On first installation, `Check SHA-256` verifies the archive before extraction. `Check files` then reads the installed files and compares them with the inventory. A resumed download counts saved bytes in the percentage and only new bytes in the speed.
+
+Progress uses `ansi-footer` on interactive standard error. Set `VENV_RECIPES_PROGRESS` to `dark`, `light` or `ascii` for a specific appearance, `plain` for a text counter or `off` for silence. Redirecting standard error disables the display.
 
 ## Choose a version
 

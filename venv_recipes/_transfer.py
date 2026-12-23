@@ -17,7 +17,7 @@ from http.client import HTTPMessage, IncompleteRead
 from typing import IO, Callable, TypeVar
 from urllib.parse import urlsplit
 
-from ._progress import Progress, byte_counter
+from ._progress import CHECK_HASH, Progress, byte_counter
 from ._sdk_tree import MIB, Reader, copy_hash
 
 _T = TypeVar("_T")
@@ -114,9 +114,7 @@ def retry(operation: Callable[[], _T], progress: Progress | None = None) -> _T:
                 raise
             delay = DELAYS[attempt]
         if progress is not None:
-            progress.update(
-                f"Retrying in {delay:g}s" if delay else "Restarting download"
-            )
+            progress.retry(delay)
         if delay:
             time.sleep(delay)
     raise AssertionError("Unreachable retry state")
@@ -143,7 +141,9 @@ class _Download:
     def _verified(self) -> bool:
         length = self.dest.seek(0, os.SEEK_END)
         self.dest.seek(0)
-        report = byte_counter(self.progress, "Checking archive SHA-256", length)
+        if self.progress is not None:
+            self.progress.received(length)
+        report = byte_counter(self.progress, CHECK_HASH, length)
         sha, _ = copy_hash(self.dest, None, self.limit, report)
         self.dest.seek(0)
         return sha.hex() == self.expected
@@ -157,7 +157,9 @@ class _Download:
         self, stream: Reader, start: int, end: int | None, total: int | None
     ) -> None:
         position = start
-        label = "Resuming SDK download" if start else "Downloading SDK"
+        if self.progress is not None:
+            self.progress.transfer(start)
+        label = "Resume" if start else "Download"
         report = byte_counter(self.progress, label, total, start=start)
         while data := stream.read(MIB):
             position += len(data)

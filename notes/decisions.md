@@ -32,4 +32,6 @@ Managers starting with 0.3.0 declare `ansi-footer==0.5.0`. The reviewed wheel in
 
 The standalone requirements files also pin the [universal wcwidth 0.8.5 wheel](https://pypi.org/project/wcwidth/0.8.5/#files). It satisfies the renderer’s declared range and lets all supported platforms share one approved file. Normal installation by name can resolve another compatible version. The generator and verifier keep their independent dependency set.
 
+The [terminal progress study](terminal-progress.md) compares layouts and explains how to report progress and throughput across retries.
+
 The [second complexity review](complexity-0.2.md) describes the checks retained during first launch, which choices stay with the generator and why verification retries should be independent of upload retries.

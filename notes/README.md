@@ -4,6 +4,7 @@ This directory holds dated research, decisions and experimental results. For cur
 
 | Note | Scope |
 |---|---|
+| [Terminal progress](terminal-progress.md) | Three layouts, the ansi-footer examples and the effect of retries on percentages and time estimates |
 | [Complexity after the switch to managers](complexity-0.2.md) | Repeated verification, command ownership, package inputs and release recovery in 0.2.0 |
 | [First complexity review](complexity.md) | Measured coupling before the move to manager-only releases and the outcome of the review |
 | [File integrity](file-integrity.md) | External verification, thread counts, the GIL and inventory formats |

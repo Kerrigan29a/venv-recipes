@@ -416,11 +416,10 @@ class ManagerTests(unittest.TestCase):
                 optional.assert_not_called()
                 messages = " ".join(c.args[0] for c in stream.write.call_args_list)
                 for step in (
-                    "Reading SDK",
-                    "SHA-256",
-                    "Extracting",
-                    "Verifying",
-                    "Checking installed",
+                    "Read archive",
+                    "Check SHA-256",
+                    "Extract",
+                    "Check files  4/4 files",
                 ):
                     self.assertIn(step, messages)
             footer = Progress()
@@ -428,7 +427,11 @@ class ManagerTests(unittest.TestCase):
             footer.update("Checking")
             footer.close()
             optional.assert_called_once_with("ansi_footer")
-            optional.return_value.Footer.assert_called_once_with(stream=stream)
+            optional.return_value.Footer.assert_called_once_with(
+                stream=stream,
+                style=optional.return_value.DEFAULT_STYLE,
+                clear_on_exit=False,
+            )
             optional.return_value.Footer.return_value.finish.assert_called_once()
             self.assertEqual(output.getvalue(), "")
 

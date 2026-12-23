@@ -127,6 +127,12 @@ class Selection:
                         proposed = self._resolve(selector, expected, progress)
                 if launch is not None and launch not in proposed.executables:
                     raise ValueError(f"{launch} is unavailable for SDK {selector}")
+                origin = (
+                    "the lock"
+                    if locked
+                    else ("the supplied hash" if expected else "upstream")
+                )
+                progress.install(proposed.version, origin)
                 target = install(
                     proposed,
                     path,
@@ -135,14 +141,16 @@ class Selection:
                     progress,
                     cache=self.root / "cache" / "downloads",
                 )
+                progress.extracted()
             check_installation(self.folder(target), target, None, progress)
             self._activate(target)
+            progress.selected = True
             return target
 
     def _resolve(
         self, selector: str, expected: str | None, progress: Progress
     ) -> Target:
-        progress.update("Resolving upstream release")
+        progress.update("Resolve release")
         release = self.manager.source.resolve(selector)
         return self.manager.resolve(self.tag, release, expected)
 
