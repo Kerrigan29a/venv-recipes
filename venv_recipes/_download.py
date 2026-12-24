@@ -243,9 +243,10 @@ def check_receipt(raw: bytes, target: Target) -> None:
 
 
 @contextmanager
-def install_lock(directory: Path) -> Generator[None, None, None]:
-    """The OS releases this lock even when a download is interrupted."""
-    path = private(directory / ".lock")
+def install_lock(root: Path) -> Generator[None, None, None]:
+    """Keep the per-manager lock outside the tree that clean can remove on Windows."""
+    path = private(root.with_name(f".{root.name}.lock"))
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with path.open("a+b") as lock:
         try:
             if os.name == "nt":
@@ -257,7 +258,7 @@ def install_lock(directory: Path) -> Generator[None, None, None]:
                 api.flock(lock.fileno(), api.LOCK_EX | api.LOCK_NB)
         except OSError as exc:
             raise ValueError(
-                "Cannot lock the SDK. Check for another installation and retry."
+                "Cannot lock the SDK. Wait for installation or cleanup to finish."
             ) from exc
         yield
 

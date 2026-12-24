@@ -4,12 +4,37 @@ import unittest
 import zipfile
 from pathlib import Path
 
+from recipes.rclone.plugin import watch_files
 from venv_recipes import BinaryTemplate, GitHubReleases
 from venv_recipes._download import check_installation, install
 from venv_recipes._sdk_tree import MIB
 from venv_recipes.loader import load
 from venv_recipes.manager import measure
 from venv_recipes.wheel import digest
+
+
+class RcloneStorageTests(unittest.TestCase):
+    def test_only_named_local_files_are_observed(self) -> None:
+        env = {"RCLONE_LOG_FILE": "inherited.log"}
+        self.assertEqual(
+            watch_files("rclone", ["rclone", "ls", "private:folder"], env),
+            [Path("inherited.log")],
+        )
+        args = [
+            "rclone",
+            "copy",
+            "photos",
+            "remote:dest",
+            "--config",
+            "my config",
+            "--log-file=run.log",
+            "--",
+            "--config=not-a-flag",
+        ]
+        self.assertEqual(
+            set(watch_files("rclone.exe", args, env)),
+            {Path("run.log"), Path("my config")},
+        )
 
 
 class ReleaseLayoutTests(unittest.TestCase):

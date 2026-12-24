@@ -47,9 +47,9 @@ These packages are unofficial. You can [verify the wheel before installing it](d
 
 ## Storage and cleanup
 
-Where the tool allows it, its launcher keeps settings, caches and temporary files under `<venv>/var/venv-recipes/<distribution>/`. Deleting the environment removes those files along with the tool. To clear just the caches and temporary files, run `<distribution>-clean` to preview the cleanup, then add `--apply`.
+Where the tool allows it, its launcher keeps settings, caches and temporary files under `<venv>/var/venv-recipes/<distribution>/`. Deleting the environment removes those files along with the tool.
 
-Project outputs, system keychain entries and installer caches can outlive the environment. Each recipe's README describes what the tool can leave behind and how to clean it up safely.
+**Before deleting the environment**, run `<distribution> clean` for each installed manager. The offline preview shows the size of private files, known project outputs and anything that needs manual review. Add `--apply` to clear caches and temporary files. See [cleanup and limits](docs/storage.md) for full removal, system credentials and installer caches.
 
 ## Contributing
 
@@ -59,6 +59,7 @@ When a pull request merges into `main`, GitHub Actions builds and verifies the m
 
 ## Guides
 
+- [See what changed between releases](CHANGELOG.md)
 - [Verify an upstream release and install by hash](docs/security.md)
 - [Check an installed environment for changes](docs/security.md#check-an-installed-environment-for-changes)
 - [Understand storage and cleanup](docs/storage.md)

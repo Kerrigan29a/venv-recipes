@@ -8,10 +8,14 @@ import os
 import shutil
 import stat
 import sys
+from contextlib import nullcontext
 from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
 from types import ModuleType
+
+from ._download import install_lock
+from ._storage import display, private_report, report_files, report_path
 
 
 def state_path(prefix: Path, name: str) -> Path:
@@ -94,12 +98,21 @@ class Launcher:
         env.update(self.variables)
         return env
 
-    def clean(self) -> None:
+    def note_system_use(self, root: Path) -> None:
+        """Remember the opt-out without collecting any settings or arguments."""
+        try:
+            (root / "system-used").touch(mode=0o600, exist_ok=False)
+        except FileExistsError:
+            pass
+
+    def clean(self, argv: list[str] | None = None) -> None:
         parser = argparse.ArgumentParser(
-            description="Preview or delete tool state. Stop the tool first."
+            prog=f"{self.name} clean" if argv is not None else None,
+            description="Report storage and preview cleanup offline. Stop the tool first.",
+            allow_abbrev=False,
         )
         parser.add_argument(
-            "--apply", action="store_true", help="Delete the listed paths"
+            "--apply", action="store_true", help="Delete only items marked for removal"
         )
         group = parser.add_mutually_exclusive_group()
         group.add_argument(
@@ -107,27 +120,48 @@ class Launcher:
             action="store_true",
             help="Include local settings, accounts, installed tools and inventories",
         )
-        clean_project = getattr(self.plugin(), "clean_project", None)
+        plugin = self.plugin()
+        clean_project = getattr(plugin, "clean_project", None)
         if clean_project is not None:
             group.add_argument(
                 "--project", type=Path, help="Review recorded outputs for this project"
             )
-        args = parser.parse_args()
+        args = parser.parse_args(argv)
         root = state_path(Path(sys.prefix).resolve(), self.name)
         if not args.apply:
             print("Preview only. Use --apply to delete.")
-        if clean_project is not None and args.project is not None:
-            clean_project(root, args.project.resolve(strict=True), args.apply)
-            return
-        if args.all and self.cleanup_notice:
-            print(self.cleanup_notice)
-        for path in [root] if args.all else [root / "cache", root / "tmp"]:
-            if path.resolve() != path:
-                raise SystemExit("Refusing a redirected cleanup path")
-            if not path.is_dir():
-                continue
-            print(path)
-            if args.apply:
-                if self.writable_directories:
-                    make_writable(path)
-                shutil.rmtree(path)
+        try:
+            with install_lock(root) if args.apply and root.exists() else nullcontext():
+                project = None
+                if clean_project is not None and args.project is not None:
+                    project = args.project.resolve(strict=True)
+                    if not project.is_dir():
+                        parser.error("--project requires a directory")
+                    clean_project(root, project, args.apply)
+                    paths = []
+                else:
+                    paths = private_report(root, args.all, args.apply)
+                    if args.all and paths:
+                        print(
+                            "Full cleanup removes the records used for external reports."
+                        )
+                    report_files(root)
+                project_paths = getattr(plugin, "project_paths", None)
+                if project_paths is not None:
+                    for external in project_paths(root, project):
+                        report_path(external, project=True)
+                if (root / "system-used").exists():
+                    print(
+                        "Manual review (size unknown)  VENV_RECIPES_USE_SYSTEM=1 "
+                        "was used. Check the tool's normal settings and caches."
+                    )
+                if self.cleanup_notice:
+                    print(self.cleanup_notice)
+                if args.apply:
+                    for path in paths:
+                        if self.writable_directories:
+                            make_writable(path)
+                        shutil.rmtree(path)
+                        print(f"Removed  {display(path)}")
+        except (OSError, ValueError) as error:
+            raise SystemExit(f"{self.name} clean: {error}") from error

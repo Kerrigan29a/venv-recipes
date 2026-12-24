@@ -18,6 +18,7 @@ from venv_recipes import (
     Runtime,
     SDKTemplate,
 )
+from venv_recipes._download import install_lock
 from venv_recipes.integrity import audit, snapshot
 from venv_recipes.manager import render_manager
 from venv_recipes.wheel import digest
@@ -97,7 +98,12 @@ class InstalledManagerTests(unittest.TestCase):
         python = scripts / ("python" + suffix)
         manager_cli = scripts / (package.name + suffix)
         clean = scripts / (package.name + "-clean" + suffix)
-        env = dict(os.environ, VENV_RECIPES_OFFLINE="1", PYTHONDONTWRITEBYTECODE="1")
+        env = dict(
+            os.environ,
+            VENV_RECIPES_OFFLINE="1",
+            PYTHONDONTWRITEBYTECODE="1",
+            UV_CACHE_DIR=str(root / "installer cache"),
+        )
         for variable in ("VIRTUAL_ENV", "PYTHONPATH", "PYTHONHOME"):
             env.pop(variable, None)
 
@@ -150,10 +156,26 @@ class InstalledManagerTests(unittest.TestCase):
         self.assertIn(
             "Verified", run(manager_cli, "check", "--lock", lock, "--jobs", "2")
         )
+        folder = venv / "var" / "venv-recipes" / package.name
+        scratch = folder / "cache" / "example.part"
+        scratch.parent.mkdir(exist_ok=True)
+        scratch.write_bytes(b"x" * 2048)
+        preview = run(manager_cli, "clean")
+        self.assertIn("2.0 KiB (2,048 bytes) selected", preview)
+        self.assertEqual(preview, run(clean))
+        for option in ("--a", "--ap", "--al"):
+            run(manager_cli, "clean", option, ok=False)
+        run(manager_cli, "remove", "2.0.0", "--a", ok=False)
+        with install_lock(folder):
+            self.assertIn("lock", run(manager_cli, "clean", "--apply", ok=False))
+            self.assertIn("lock", run(clean, "--all", "--apply", ok=False))
+        self.assertTrue(scratch.is_file())
+        run(manager_cli, "clean", "--apply")
+        self.assertFalse(scratch.exists())
+        self.assertEqual(run(manager_cli, "current"), "2.0.0")
         baseline = root / "venv.jsonl"
         pin = snapshot(venv, baseline, 2)
         audit(venv, baseline, pin, 4)
-        folder = venv / "var" / "venv-recipes" / package.name
         tree = folder / "versions/2.0.0/tree"
         self.assertEqual((tree / "lib/file").exists(), not single_command)
         changed = "LICENSE" if single_command else "lib/file"
@@ -161,7 +183,9 @@ class InstalledManagerTests(unittest.TestCase):
         self.assertIn("SDK files", run(manager_cli, "check", ok=False))
         with self.assertRaisesRegex(ValueError, changed):
             audit(venv, baseline, pin)
-        run(clean, "--all", "--apply")
+        run(manager_cli, "clean", "--all", "--apply")
+        self.assertFalse(folder.exists())
+        self.assertIn("0 B selected", run(manager_cli, "clean"))
         self.assertFalse(folder.exists())
         self.assertEqual(
             run(manager_cli, "use", "--lock", lock, "--archive", archive), "2.0.0"

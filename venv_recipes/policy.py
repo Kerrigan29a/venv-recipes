@@ -20,10 +20,11 @@ def read_plugin(recipe_file: str | Path) -> str:
     except SyntaxError as exc:
         raise ValueError(f"Invalid plugin syntax: {exc}") from exc
     if not any(
-        isinstance(node, ast.FunctionDef) and node.name in ("run", "clean_project")
+        isinstance(node, ast.FunctionDef)
+        and node.name in ("run", "watch_files", "project_paths", "clean_project")
         for node in tree.body
     ):
-        raise ValueError("Expected run or clean_project in plugin.py")
+        raise ValueError("Expected a supported launcher or cleanup hook in plugin.py")
     return source
 
 

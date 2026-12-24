@@ -85,6 +85,8 @@ jobs:
           python-version: '3.14'
       - name: Check catalog paths and reproduce public manager wheel hashes
         run: uv run --no-project --python 3.14 python -W error -m unittest discover -s tests -p test_catalog.py -k CatalogTests -v
+      - name: Check private storage, external reports and cleanup boundaries
+        run: uv run --no-project --python 3.14 python -W error -m unittest -v -k StorageTests tests.test_storage tests.test_catalog
       - name: Check external file integrity on a native runner
         run: uv run --no-project --python 3.14 python -W error -m unittest discover -s tests -p test_integrity.py -v
       - name: Exercise interrupted downloads and range validation

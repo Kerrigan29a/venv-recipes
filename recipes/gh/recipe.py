@@ -13,7 +13,7 @@ def gh(target: str) -> BinaryTemplate:
 
 recipe = Package(
     name="venv-gh",
-    version="0.3.0",
+    version="0.4.0",
     license="MIT",
     runtime=Runtime(
         directories={"GH_CONFIG_DIR": "config/gh"},
@@ -22,7 +22,10 @@ recipe = Package(
             "GH_NO_UPDATE_NOTIFIER": "1",
             "GH_NO_EXTENSION_UPDATE_NOTIFIER": "1",
         },
-        cleanup_notice="Log out of gh before removing settings. OS keychain entries are separate.",
+        cleanup_notice=(
+            "Manual review (size unknown)  Run gh auth status before deleting "
+            "settings. OS keychain entries, Git, SSH and clones may remain."
+        ),
     ),
     manager=Manager(
         source=GitHubReleases("cli/cli", checksums="gh_{version}_checksums.txt"),

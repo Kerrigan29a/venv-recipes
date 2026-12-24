@@ -500,11 +500,10 @@ class ManagerTests(unittest.TestCase):
     def test_lock_and_state_path(self) -> None:
         sdk = self.selection.versions
         sdk.mkdir(parents=True)
-        with install_lock(sdk), self.assertRaisesRegex(ValueError, "lock"):
+        with install_lock(self.state), self.assertRaisesRegex(ValueError, "lock"):
             self.selection.use(
                 "1.2.3", Progress(), locked=self.target, archive=self.file
             )
-        (sdk / ".lock").unlink()
         sdk.rmdir()
         sdk.symlink_to(self.root, target_is_directory=True)
         with self.assertRaisesRegex(ValueError, "redirected"):

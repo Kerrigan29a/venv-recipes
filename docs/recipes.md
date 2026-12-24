@@ -117,7 +117,7 @@ Each package declares a [Runtime](../venv_recipes/policy.py). Use `runtime=Runti
 | `files` | Map variables to private files. Only their parent directories are created. |
 | `variables` | Set literal values during isolated execution, for example to disable an update check. |
 | `always` | Set variables even in system mode. The literal token `{install}` expands to the selected tool's root containing `bin/`. |
-| `cleanup_notice` | Print a reminder when the user selects `--all`. |
+| `cleanup_notice` | Show manual checks and possible external effects during each cleanup. |
 | `writable_directories` | Set to `True` for tools that leave read-only directories. The cleaner makes directories writable within the selected private tree before removal. |
 | `plugin` | Use `read_plugin(__file__)` to include an adjacent, reviewed Python module. |
 
@@ -142,9 +142,11 @@ def run(command: str, args: list[str], env: dict[str, str], root: Path) -> int |
 ```
 
 - `run(command, args, env, root)` receives the executable basename, the full argument list starting with the absolute binary path, the child environment and the private state directory. Return `None` to delegate or an integer exit code if the plugin ran the command itself. System mode bypasses this hook.
-- `clean_project(root: Path, project: Path, apply: bool) -> None` enables `<distribution>-clean --project DIR`. The project is resolved to an existing path. Preview when `apply` is false. Restrict removal to recorded outputs that still match a fresh inspection. Leave uncertain files in place. The normal cache and full-state cleanup operations remain available separately.
+- `watch_files(command, args, env)` returns individual file paths to check before and after the child runs. Choose only predictable local outputs. The launcher records paths whose metadata changed outside the environment. A later cleanup reports their current size and never deletes them. The hook runs only when execution is delegated to the launcher. Avoid inferring paths from arbitrary arguments or storing secrets.
+- `project_paths(root: Path, project: Path | None)` yields specific project files or directories for read-only size reports. With no project argument, consult private records of previous runs. Validate those records and restrict directory scans to well-defined locations. Keep shared output separate from private storage.
+- `clean_project(root: Path, project: Path, apply: bool) -> None` enables `<distribution> clean --project DIR`. The project is resolved to an existing path. Preview when `apply` is false. Restrict removal to recorded outputs that still match a fresh inspection. Leave uncertain files in place. The normal cache and full-state cleanup operations remain available separately.
 
-Define either hook or both. Use Python 3.9-compatible standard library code in one regular UTF-8 file up to 64 KiB. Keep module import free of side effects. The builder checks syntax and hook names without importing the plugin. The installed launcher imports its own packaged copy. **Plugins run with the user's permissions**, including when the cleaner loads them. Review them as carefully as the native program.
+Define only the hooks your recipe needs. Use Python 3.9-compatible standard library code in one regular UTF-8 file up to 64 KiB. Keep module import free of side effects. The builder checks syntax and hook names without importing the plugin. The installed launcher imports its own packaged copy. **Plugins run with the user's permissions**, including when the cleaner loads them. Review them as carefully as the native program.
 
 ## Packaging and description
 

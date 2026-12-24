@@ -13,6 +13,7 @@ dependencies = []
 [project.urls]
 Source = "https://github.com/Kerrigan29a/venv-recipes"
 Documentation = "https://github.com/Kerrigan29a/venv-recipes/tree/main/docs"
+Changelog = "https://github.com/Kerrigan29a/venv-recipes/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 zstd = ["backports.zstd==1.9.0; python_version < '3.14'"]
@@ -27,6 +28,7 @@ dev = ["ansi-footer==0.8.0", "mypy==2.5.0", "ruff==0.17.8", "ty==1.5.0"]
 module-root = ""
 source-include = [
     ".github/workflows/*.yml",
+    "CHANGELOG.md",
     "recipes/README.md",
     "recipes/*/recipe.py",
     "recipes/*/plugin.py",

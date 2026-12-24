@@ -1,6 +1,13 @@
 """Keep verified Go toolchains, standard libraries and build tools in the venv."""
 
-from venv_recipes import JSONReleases, Manager, Package, Runtime, SDKTemplate
+from venv_recipes import (
+    JSONReleases,
+    Manager,
+    Package,
+    Runtime,
+    SDKTemplate,
+    read_plugin,
+)
 
 
 def go(platform: str) -> SDKTemplate:
@@ -58,7 +65,7 @@ extra = (
 
 recipe = Package(
     name="venv-go",
-    version="0.3.0",
+    version="0.4.0",
     license="BSD-3-Clause",
     runtime=Runtime(
         directories={
@@ -74,6 +81,11 @@ recipe = Package(
         always={"GOROOT": "{install}", "GOTOOLCHAIN": "local"},
         # Downloaded module directories can be read-only.
         writable_directories=True,
+        plugin=read_plugin(__file__),
+        cleanup_notice=(
+            "Check project binaries, vendor directories, tests and custom outputs "
+            "separately. Their size is unknown."
+        ),
     ),
     manager=Manager(
         source=JSONReleases(

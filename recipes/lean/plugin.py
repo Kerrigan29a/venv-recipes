@@ -1,4 +1,4 @@
-"""Observe Lake builds and clean only the recorded outputs for one project."""
+"""Observe Lake builds. Only an explicit project argument can authorize removal."""
 
 from __future__ import annotations
 
@@ -9,41 +9,71 @@ import os
 import stat
 import subprocess
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
+Entries = dict[str, list[int]]
 
-def lake_entries(project: Path) -> dict[str, list[int]]:
+
+def _link(info: os.stat_result) -> bool:
+    return stat.S_ISLNK(info.st_mode) or bool(
+        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
+
+
+def _stamp(info: os.stat_result) -> list[int]:
+    stamp = [info.st_dev, info.st_ino]
+    if stat.S_ISREG(info.st_mode):
+        stamp.extend([info.st_size, info.st_mtime_ns, info.st_ctime_ns])
+    return stamp
+
+
+def lake_entries(project: Path) -> Entries:
     """Only inspect generated build and configuration trees in this project."""
-    files: dict[str, list[int]] = {}
+    files: Entries = {}
+    device = project.stat().st_dev
+
+    def directory_info(path: Path) -> os.stat_result | None:
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            return None
+        if _link(info) or not stat.S_ISDIR(info.st_mode) or info.st_dev != device:
+            return None
+        return info
+
     lake = project / ".lake"
-    if not lake.is_dir() or lake.resolve() != lake:
+    info = directory_info(lake)
+    if info is None:
         return files
     # Directory timestamps change with each child. Only remove empty directories
     # that still have their original identity.
-    info = lake.stat()
-    files[".lake"] = [info.st_dev, info.st_ino]
+    files[".lake"] = _stamp(info)
     for folder in ("build", "config"):
-        base = project / ".lake" / folder
-        if not base.is_dir() or base.resolve() != base:
+        base = lake / folder
+        if directory_info(base) is None:
             continue
         for parent, directories, names in os.walk(base, followlinks=False):
             directory = Path(parent)
-            if directory.resolve() != directory:
+            info = directory_info(directory)
+            if info is None:
                 directories.clear()
                 continue
-            info = directory.lstat()
-            files[str(directory.relative_to(project))] = [info.st_dev, info.st_ino]
+            directories[:] = [
+                name
+                for name in directories
+                if directory_info(directory / name) is not None
+            ]
+            files[str(directory.relative_to(project))] = _stamp(info)
             for name in names:
-                path = Path(parent) / name
-                info = path.lstat()
-                if stat.S_ISREG(info.st_mode):
-                    files[str(path.relative_to(project))] = [
-                        info.st_dev,
-                        info.st_ino,
-                        info.st_size,
-                        info.st_mtime_ns,
-                        info.st_ctime_ns,
-                    ]
+                path = directory / name
+                meta = path.lstat()
+                if (
+                    stat.S_ISREG(meta.st_mode)
+                    and not _link(meta)
+                    and meta.st_nlink == 1
+                ):
+                    files[str(path.relative_to(project))] = _stamp(meta)
     return files
 
 
@@ -52,54 +82,106 @@ def ledger(root: Path, project: Path) -> Path:
     return root / ("lake-" + key + ".json")
 
 
-def read_ledger(path: Path) -> dict[str, list[int]]:
-    if path.is_symlink():
-        raise SystemExit("Refusing a redirected Lake inventory")
-    if not path.exists():
-        return {}
-    files = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(files, dict):
-        raise SystemExit("Invalid Lake inventory")
-    return files
+def read_ledger(path: Path) -> tuple[Path | None, Entries]:
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None, {}
+    if _link(info) or not stat.S_ISREG(info.st_mode) or info.st_size > 64 * 1024**2:
+        raise ValueError("Invalid or redirected Lake inventory")
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(doc, dict):
+        raise ValueError("Invalid Lake inventory")
+    if "project" not in doc:
+        # Legacy inventories contain only a mapping. The project's name was hashed.
+        return None, doc
+    if not isinstance(doc["project"], str) or not isinstance(doc.get("entries"), dict):
+        raise ValueError("Invalid Lake inventory")
+    project = Path(doc["project"])
+    if not project.is_absolute() or ledger(path.parent, project) != path:
+        raise ValueError("Lake inventory does not match the project")
+    return project, doc["entries"]
+
+
+def _save(path: Path, project: Path, entries: Entries) -> None:
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as out:
+        json.dump({"project": str(project), "entries": entries}, out)
+    os.replace(out.name, path)
+
+
+def project_paths(root: Path, project: Path | None) -> Iterator[Path]:
+    """Report shared locations without making them eligible for deletion."""
+    if project is None:
+        for record in sorted(root.glob("lake-*.json")):
+            try:
+                location, _ = read_ledger(record)
+            except (OSError, ValueError, RecursionError):
+                print(
+                    f"Manual review  size unknown  Invalid Lake inventory {str(record)!r}"
+                )
+                continue
+            if location is None:
+                print(
+                    "Manual review  size unknown  Older Lake inventory. "
+                    "Run venv-lean4 clean --project DIR in the original project."
+                )
+            else:
+                yield from project_paths(root, location)
+    else:
+        yield project / ".lake" / "build"
+        yield project / ".lake" / "config"
+        yield project / ".lake" / "packages"
+        yield project / "lake-manifest.json"
+
+
+def _project(args: list[str]) -> Path:
+    # Only interpret the leading Lake option, never arguments to a child program.
+    if len(args) > 2 and args[1] in ("-d", "--dir"):
+        return Path(args[2]).resolve()
+    if len(args) > 1 and args[1].startswith(("-d=", "--dir=")):
+        return Path(args[1].partition("=")[2]).resolve()
+    return Path.cwd()
 
 
 def run(command: str, args: list[str], env: dict[str, str], root: Path) -> int | None:
     if command not in ("lake", "lake.exe"):
         return None
-    project = Path.cwd()
+    project = _project(args)
+    if not project.is_dir():
+        return None
     path = ledger(root, project)
-    known = read_ledger(path)
+    _, known = read_ledger(path)
     before = lake_entries(project)
-    result = subprocess.run(args, env=env)
-    after = lake_entries(project)
-    # Keep an existing file only if our previous observation still matched it.
-    owned = {
-        name: stamp
-        for name, stamp in after.items()
-        if name not in before or known.get(name) == before[name]
-    }
-    if owned or known:
-        with tempfile.NamedTemporaryFile(dir=root, mode="w", delete=False) as out:
-            json.dump(owned, out)
-        os.replace(out.name, path)
-    return result.returncode
+    try:
+        return subprocess.call(args, env=env)
+    finally:
+        after = lake_entries(project)
+        # Keep an existing file only if our previous observation still matched it.
+        owned = {
+            name: stamp
+            for name, stamp in after.items()
+            if name not in before or known.get(name) == before[name]
+        }
+        if after or known or (project / "lake-manifest.json").exists():
+            _save(path, project, owned)
 
 
 def clean_project(root: Path, project: Path, apply: bool) -> None:
     path = ledger(root, project)
-    known = read_ledger(path)
+    _, known = read_ledger(path)
     # Derive paths from a fresh scan. Never use a filename supplied by the ledger.
     entries = lake_entries(project)
+    selected = 0
     for name, stamp in reversed(entries.items()):
         if name not in known:
             continue
         target = project / name
         if stamp != known[name]:
-            print(f"Keeping changed file {target}")
+            print(f"Keeping changed file {str(target)!r}")
             continue
         if len(stamp) == 2:
             if not apply:
-                print(f"If empty after cleanup: {target}")
+                print(f"If empty after cleanup  {str(target)!r}")
                 continue
             try:
                 target.rmdir()
@@ -107,8 +189,20 @@ def clean_project(root: Path, project: Path, apply: bool) -> None:
                 if error.errno not in (errno.ENOTEMPTY, errno.EEXIST):
                     raise
                 continue
-        elif apply:
-            target.unlink()
-        print(target)
-    if apply:
-        path.unlink(missing_ok=True)
+        else:
+            if apply:
+                info = target.lstat()
+                if _link(info) or info.st_nlink != 1 or _stamp(info) != stamp:
+                    print(f"Keeping changed file {str(target)!r}")
+                    continue
+                target.unlink()
+            selected += stamp[2]
+        print(f"{'Removed' if apply else 'Remove'}  {str(target)!r}")
+    print(
+        f"Recorded Lake files  {selected:,} bytes {'removed' if apply else 'selected'}"
+    )
+    if apply and path.exists():
+        if (project / ".lake").exists() or (project / "lake-manifest.json").exists():
+            _save(path, project, {})
+        else:
+            path.unlink()

@@ -20,6 +20,7 @@ SOURCE = "https://github.com/Kerrigan29a/venv-recipes"
 SCHEMA = 4
 _RUNTIME_FILES = (
     "_runtime.py",
+    "_storage.py",
     "archives.py",
     "_sdk_tree.py",
     "_download.py",

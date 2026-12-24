@@ -89,8 +89,8 @@ class Selection:
             exact_version(selector)
         if expected is not None:
             sha256(expected)
-        self.versions.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with install_lock(self.versions):
+        with install_lock(self.root):
+            self.versions.mkdir(mode=0o700, parents=True, exist_ok=True)
             if launch is not None:
                 # Another process may have selected a version since launch_target.
                 active = self.active()
@@ -189,7 +189,7 @@ class Selection:
         path = self.directory(version)
         if not self.versions.is_dir():
             raise ValueError("No SDKs installed")
-        with install_lock(self.versions):
+        with install_lock(self.root):
             self.read(version)
             if self.active() == version:
                 raise ValueError(

@@ -19,11 +19,13 @@ from ._parallel import workers
 from ._progress import Progress
 from ._runtime import Launcher, state_path
 from ._selection import Selection
+from ._storage import observe_files
 
 
 def arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Manage SDKs in this virtual environment. First launch selects the upstream stable release."
+        allow_abbrev=False,
+        description="Manage SDKs in this virtual environment. First launch selects the upstream stable release.",
     )
     actions = parser.add_subparsers(dest="action", required=True)
     listing = actions.add_parser(
@@ -67,11 +69,14 @@ def arguments() -> argparse.Namespace:
     actions.add_parser(
         "lock", help="Verify the selected SDK and print its lock as JSON"
     )
-    remove = actions.add_parser("remove", help="Preview removal of an inactive SDK")
+    remove = actions.add_parser(
+        "remove", allow_abbrev=False, help="Preview removal of an inactive SDK"
+    )
     remove.add_argument("version")
     remove.add_argument(
         "--apply", action="store_true", help="Remove this inactive version"
     )
+    actions.add_parser("clean", help="Report storage and preview cleanup offline")
     return parser.parse_args()
 
 
@@ -129,6 +134,9 @@ class Commands:
 
     def run(self, command: str | None = None) -> int:
         try:
+            if command is None and sys.argv[1:2] == ["clean"]:
+                self.launcher.clean(sys.argv[2:])
+                return 0
             args = arguments() if command is None else None
             root = state_path(Path(sys.prefix).resolve(), self.launcher.name)
             selection = Selection(self.manager, self.manager.host(), root)
@@ -154,18 +162,26 @@ class Commands:
         args = [str(folder / "bin" / executable), *sys.argv[1:]]
         system = os.environ.get("VENV_RECIPES_USE_SYSTEM") == "1"
         env = os.environ.copy() if system else self.launcher.environment(root)
+        if system:
+            self.launcher.note_system_use(root)
         # SDK tools often invoke sibling commands by name, even when called
         # through an absolute launcher path in an inactive virtual environment.
         env["PATH"] = str(folder / "bin") + os.pathsep + env.get("PATH", os.defpath)
         for key, value in self.launcher.always.items():
             env[key] = value.replace("{install}", str(folder))
         if not system:
-            hook = getattr(self.launcher.plugin(), "run", None)
+            plugin = self.launcher.plugin()
+            hook = getattr(plugin, "run", None)
             if hook is not None:
                 result = hook(executable, args, env, root)
                 if result is not None:
                     if type(result) is not int:
                         raise TypeError("Plugin run must return an exit code or None")
+                    return result
+            watch = getattr(plugin, "watch_files", None)
+            if watch is not None:
+                result = observe_files(root, watch(executable, args, env), args, env)
+                if result is not None:
                     return result
         if os.name == "nt":
             return subprocess.call(args, env=env)
