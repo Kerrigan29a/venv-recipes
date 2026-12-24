@@ -139,7 +139,9 @@ The launcher remembers the project directory and metadata for newly generated La
 | Caches and temporary files | `venv-lean4 clean` | `venv-lean4 clean --apply` |
 | All managed versions, settings and data | `venv-lean4 clean --all` | `venv-lean4 clean --all --apply` |
 
-Use `venv-lean4 clean --project DIR` **before** removing the inventory. Only files recorded as new under `.lake/build` and `.lake/config` with matching file identity, size and timestamps are eligible. The cleaner keeps edited files, dependencies and manifests. It removes recorded directories only when empty. Use the project root or pass a leading `lake --dir=DIR` when building. Custom output directories and child programs can escape tracking.
+Use `venv-lean4 clean --project DIR` **before** removing the inventory. Only files recorded as new under `.lake/build` and `.lake/config` with matching file identity, size and timestamps are eligible. The cleaner keeps edited files, dependencies and manifests. It removes recorded directories only when empty. If a scan is incomplete, the launcher warns you and adds no deletion candidates for that run.
+
+Use the project root or pass a leading `lake --dir=DIR` when building. Avoid concurrent writers. Custom output directories and child programs can escape tracking.
 
 Full cleanup erases local inventories. Uninstalling the wheel alone leaves private state behind. For a disposable installation, use `uv --no-cache --no-python-downloads pip install` or `python -m pip install --no-cache-dir` with the same package arguments. See the [storage limits](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/storage.md). A virtual environment does not sandbox Lean, Lake or project code.
 
@@ -149,7 +151,7 @@ Use a trusted copy of [Venv Recipes](https://github.com/Kerrigan29a/venv-recipes
 
 ```bash
 python3.14 -m venv_recipes verify-manager venv_lean4-0.4.0-py3-none-any.whl \
-  --manifest-sha256 cac1800a25606fcf61a0eae409ff49e9131208fc785ac97744e5c487d41debe3 \
+  --manifest-sha256 8a0a9e0f290c4c4395bca55d6e43b0436e345df9b17420a1427712bad1eac280 \
   --readme recipes/lean/README.md --requirements verified.txt
 ```
 

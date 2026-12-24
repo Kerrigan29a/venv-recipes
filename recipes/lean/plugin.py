@@ -8,6 +8,7 @@ import json
 import os
 import stat
 import subprocess
+import sys
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -28,7 +29,12 @@ def _stamp(info: os.stat_result) -> list[int]:
     return stamp
 
 
-def lake_entries(project: Path) -> Entries:
+def _raise_walk_error(error: OSError) -> None:
+    # os.walk otherwise hides inaccessible subtrees as if they were empty.
+    raise error
+
+
+def lake_entries(project: Path, *, before: bool = False) -> Entries:
     """Only inspect generated build and configuration trees in this project."""
     files: Entries = {}
     device = project.stat().st_dev
@@ -39,6 +45,9 @@ def lake_entries(project: Path) -> Entries:
         except FileNotFoundError:
             return None
         if _link(info) or not stat.S_ISDIR(info.st_mode) or info.st_dev != device:
+            if before:
+                # The path could later expose a different, pre-existing tree.
+                raise OSError("Unobservable Lake directory")
             return None
         return info
 
@@ -53,7 +62,9 @@ def lake_entries(project: Path) -> Entries:
         base = lake / folder
         if directory_info(base) is None:
             continue
-        for parent, directories, names in os.walk(base, followlinks=False):
+        for parent, directories, names in os.walk(
+            base, followlinks=False, onerror=_raise_walk_error
+        ):
             directory = Path(parent)
             info = directory_info(directory)
             if info is None:
@@ -68,7 +79,9 @@ def lake_entries(project: Path) -> Entries:
             for name in names:
                 path = directory / name
                 meta = path.lstat()
-                if (
+                # Previously shared files must not become "new" when another
+                # hard link is removed during the build.
+                if before or (
                     stat.S_ISREG(meta.st_mode)
                     and not _link(meta)
                     and meta.st_nlink == 1
@@ -143,6 +156,18 @@ def _project(args: list[str]) -> Path:
     return Path.cwd()
 
 
+def _observe(project: Path, *, before: bool) -> Entries | None:
+    try:
+        return lake_entries(project, before=before)
+    except OSError:
+        print(
+            f"Incomplete Lake inventory for {str(project)!r}. "
+            "No new project files will be eligible for cleanup.",
+            file=sys.stderr,
+        )
+        return None
+
+
 def run(command: str, args: list[str], env: dict[str, str], root: Path) -> int | None:
     if command not in ("lake", "lake.exe"):
         return None
@@ -151,18 +176,20 @@ def run(command: str, args: list[str], env: dict[str, str], root: Path) -> int |
         return None
     path = ledger(root, project)
     _, known = read_ledger(path)
-    before = lake_entries(project)
+    before = _observe(project, before=True)
     try:
         return subprocess.call(args, env=env)
     finally:
-        after = lake_entries(project)
-        # Keep an existing file only if our previous observation still matched it.
-        owned = {
-            name: stamp
-            for name, stamp in after.items()
-            if name not in before or known.get(name) == before[name]
-        }
-        if after or known or (project / "lake-manifest.json").exists():
+        after = _observe(project, before=False) if before is not None else None
+        if before is None or after is None:
+            _save(path, project, known)
+        elif after or known or (project / "lake-manifest.json").exists():
+            # Keep an existing file only if our previous observation still matched it.
+            owned = {
+                name: stamp
+                for name, stamp in after.items()
+                if name not in before or known.get(name) == before[name]
+            }
             _save(path, project, owned)
 
 

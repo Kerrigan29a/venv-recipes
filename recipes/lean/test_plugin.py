@@ -4,7 +4,7 @@ import os
 import sys
 import tempfile
 import unittest
-from contextlib import chdir, redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -91,6 +91,46 @@ class LakeStorageTests(unittest.TestCase):
         self.assertIn("3 bytes selected", self.clean("--project", str(self.project)))
         self.clean("--project", str(self.project), "--apply")
         self.assertFalse(build.exists())
+
+    def test_incomplete_scan_cannot_claim_previously_hidden_files(self) -> None:
+        build = self.project / ".lake" / "build"
+        build.mkdir(parents=True)
+        existing = build / "personal"
+        existing.write_bytes(b"personal")
+        warning = io.StringIO()
+        with (
+            chdir(self.project),
+            patch("os.scandir", side_effect=PermissionError("unreadable")) as scan,
+            patch("subprocess.call", return_value=7),
+            redirect_stderr(warning),
+        ):
+            self.assertEqual(run("lake", ["lake", "build"], self.env, self.root), 7)
+            scan.assert_called_once()
+        self.assertIn("Incomplete Lake inventory", warning.getvalue())
+        self.assertIn(f"8 B  {build}", self.clean())
+        result = self.clean("--project", str(self.project), "--apply")
+        self.assertIn("0 bytes removed", result)
+        self.assertEqual(existing.read_bytes(), b"personal")
+
+    def test_an_existing_hard_link_cannot_become_a_new_output(self) -> None:
+        build = self.project / ".lake" / "build"
+        build.mkdir(parents=True)
+        existing = build / "personal"
+        existing.write_bytes(b"shared")
+        alias = self.project / "alias"
+        os.link(existing, alias)
+        with chdir(self.project):
+            command = [
+                sys.executable,
+                "-I",
+                "-B",
+                "-c",
+                "import os; os.unlink('alias')",
+            ]
+            self.assertEqual(run("lake", command, self.env, self.root), 0)
+        self.assertFalse(alias.exists())
+        self.clean("--project", str(self.project), "--apply")
+        self.assertEqual(existing.read_bytes(), b"shared")
 
     def test_redirection_is_never_an_authorization(self) -> None:
         build = self.project / ".lake" / "build"

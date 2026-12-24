@@ -22,6 +22,8 @@ their own upstream versions.
 
 - Cleanup now shares the installation lock. An active install prevents
   cleanup from removing its partial archive.
+- Lake leaves previously inaccessible and shared project files alone
+  when access or hard links change during a build.
 
 ### Security
 
