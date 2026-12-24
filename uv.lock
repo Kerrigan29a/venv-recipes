@@ -8,14 +8,14 @@ resolution-markers = [
 
 [[package]]
 name = "ansi-footer"
-version = "0.6.0"
+version = "0.8.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "wcwidth" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/9d/dc/325eb1bedfd6930491eacbd77a71f17dbd2444bac8c11dbaf72ab829c689/ansi_footer-0.6.0.tar.gz", hash = "sha256:7c5541edeed3c9d8f8c5ae040eaf142b1816c9a2ac4217c5af59d2c487d9714d" }
+sdist = { url = "https://files.pythonhosted.org/packages/ab/dc/febf30697b346707db93ba7fdc3dd76cdeee56c882801833163429aa14c9/ansi_footer-0.8.0.tar.gz", hash = "sha256:f3189a7b34b7ff34bef9aac5aec6242c18f6ff56a9f30b0809b53caee536eede" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/6f/6d/b2d37ad830cdcc9e50c425065412e80758de46bab18ef9af1e0bb5b31dbe/ansi_footer-0.6.0-py3-none-any.whl", hash = "sha256:9da4be0d1060d43fd62cced4225fddec5fd14e4e67ef12f29b09c7b958db4e88" },
+    { url = "https://files.pythonhosted.org/packages/24/ce/f1db4236d68b3017d062def8259bd6228d5228e39bbf4eccfadbd8d6e82d/ansi_footer-0.8.0-py3-none-any.whl", hash = "sha256:4cc5531476c287cec7b55a0888c6cad3350dc5f31d9f8c10e62fdbf204c64577" },
 ]
 
 [[package]]
@@ -438,7 +438,7 @@ provides-extras = ["zstd"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "ansi-footer", specifier = "==0.6.0" },
+    { name = "ansi-footer", specifier = "==0.8.0" },
     { name = "mypy", specifier = "==2.5.0" },
     { name = "ruff", specifier = "==0.17.8" },
     { name = "ty", specifier = "==1.5.0" },

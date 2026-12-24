@@ -1,3 +1,3 @@
-venv-gh==0.3.0 --hash=sha256:426cd09319fe16c3e78c266dcb8799f46a3b68c539daacb434fdfc45d41a0e48
-ansi-footer==0.6.0 --hash=sha256:9da4be0d1060d43fd62cced4225fddec5fd14e4e67ef12f29b09c7b958db4e88
+venv-gh==0.3.0 --hash=sha256:c97e492890c56ca02b120dffa44b683818ab00c0236c7c510ea668bdb76c8c2d
+ansi-footer==0.8.0 --hash=sha256:4cc5531476c287cec7b55a0888c6cad3350dc5f31d9f8c10e62fdbf204c64577
 wcwidth==0.8.5 --hash=sha256:04c88cff9dc3766fe621898afcaff8af3d803b4268804c348f6d973d61e862dc

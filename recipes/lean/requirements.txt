@@ -1,5 +1,5 @@
-venv-lean4==0.3.0 --hash=sha256:b0d477faa4ecba2810566f1fbb220d1d3525a0baced77f31e621e2d75a4c24a1
-ansi-footer==0.6.0 --hash=sha256:9da4be0d1060d43fd62cced4225fddec5fd14e4e67ef12f29b09c7b958db4e88
+venv-lean4==0.3.0 --hash=sha256:31ae4576c3ac8e678565db2e2f0d1e4761a9bffd3862ed7bf9fed9452879c62c
+ansi-footer==0.8.0 --hash=sha256:4cc5531476c287cec7b55a0888c6cad3350dc5f31d9f8c10e62fdbf204c64577
 wcwidth==0.8.5 --hash=sha256:04c88cff9dc3766fe621898afcaff8af3d803b4268804c348f6d973d61e862dc
 backports.zstd==1.3.0 ; python_version < "3.10" \
     --hash=sha256:59b52ad18326c0f9473906de3caf47ade68a063dcbe1663b0351638421fd5458 \

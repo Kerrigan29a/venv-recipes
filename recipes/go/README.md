@@ -4,12 +4,12 @@ This unofficial Python package manages [Go releases](https://go.dev/dl/) in a vi
 
 ## Install
 
-Use Python 3.9 or newer. The package version identifies the manager, independently of upstream releases. For a [TestPyPI preview](https://test.pypi.org/project/venv-go/), install dependencies from PyPI first and keep the two indexes separate.
+Use Python 3.9 or newer. The package version identifies the manager, independently of upstream releases. For a [TestPyPI preview](https://test.pypi.org/project/venv-go/), check that the manager version is available, install dependencies from PyPI first and keep the two indexes separate.
 
 ```sh
 uv venv .venv
 source .venv/bin/activate
-uv --no-config pip install --only-binary=:all: ansi-footer==0.6.0
+uv --no-config pip install --only-binary=:all: ansi-footer==0.8.0
 uv --no-config pip install --default-index https://test.pypi.org/simple/ --only-binary=:all: --no-deps venv-go==0.3.0
 go version
 ```

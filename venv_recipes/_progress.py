@@ -56,6 +56,8 @@ class Progress:
         self.offset: int | None = None
         self.phase = ("", 0, "")
         self.current = self.width = 0
+        self.file_bytes = 0
+        self.sdk_bytes: int | None = None
         self.last = 0.0
         self.display: Display | None = None
 
@@ -105,6 +107,8 @@ class Progress:
         self.done += ((CHECK_HASH, f"Matches {self.origin}"),)
 
     def extracted(self) -> None:
+        # Reuse the measured size for this installation's verification only.
+        self.sdk_bytes = self.file_bytes
         self.done += (("Extract", f"{self.current} files"),)
 
     def _open(self) -> None:
@@ -112,9 +116,9 @@ class Progress:
             return
         try:
             api = import_module("ansi_footer")
+            from ._terminal import Display
         except ImportError:
             return
-        from ._terminal import Display
 
         display = Display(api, self)
         if display.footer.supports_live_rendering:
@@ -128,6 +132,7 @@ class Progress:
         unit: str = "",
         *,
         retry_in: float = 0,
+        file_bytes: int = 0,
     ) -> None:
         if not self.enabled:
             return
@@ -137,6 +142,7 @@ class Progress:
         previous = self.phase
         self.phase = (label, total, unit)
         self.current = current
+        self.file_bytes = file_bytes
         try:
             if not previous[0]:
                 self._open()

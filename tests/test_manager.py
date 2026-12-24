@@ -142,7 +142,7 @@ class ManagerTests(unittest.TestCase):
             info = z.read(prefix + "METADATA").decode()
             self.assertIn("Project-URL: Upstream releases, " + RELEASE, info)
             self.assertEqual(info.count("Requires-Dist:"), 1)
-            self.assertIn("Requires-Dist: ansi-footer==0.6.0\n", info)
+            self.assertIn("Requires-Dist: ansi-footer==0.8.0\n", info)
             self.assertIn("Root-Is-Purelib: true", z.read(prefix + "WHEEL").decode())
             scripts = z.read(prefix + "entry_points.txt").decode()
             for name in ("tool", "other", PROJECT + "-clean", PROJECT):
@@ -412,7 +412,12 @@ class ManagerTests(unittest.TestCase):
             with patch.dict(os.environ, VENV_RECIPES_PROGRESS="plain"):
                 display = Progress()
                 folder = self.extract(self.target, self.file, display)
-                check_installation(folder, self.target, None, display)
+                display.extracted()
+                # The archive's executable alias becomes a second regular file.
+                expected = len(b"License") + 2 * len(b"command") + len(b"library")
+                self.assertEqual(display.sdk_bytes, expected)
+                check_installation(folder, self.target, None, display, workers=2)
+                self.assertEqual(display.file_bytes, display.sdk_bytes)
                 display.close()
                 optional.assert_not_called()
                 messages = " ".join(c.args[0] for c in stream.write.call_args_list)

@@ -149,7 +149,7 @@ def render_manager(package: Package) -> tuple[str, bytes]:
         scripts.append(f"{command} = {module}:run_{i}")
         source += f"\n\ndef run_{i}():\n    return _commands.run({command!r})\n"
 
-    requirements = "Requires-Dist: ansi-footer==0.6.0\n"
+    requirements = "Requires-Dist: ansi-footer==0.8.0\n"
     if any(t.archive.endswith(".tar.zst") for t in manager.targets.values()):
         requirements += (
             'Requires-Dist: backports.zstd==1.3.0; python_version < "3.10"\n'

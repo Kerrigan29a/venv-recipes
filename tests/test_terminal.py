@@ -170,6 +170,65 @@ class TerminalTests(unittest.TestCase):
         self.assertEqual(len(set(positions)), 1)
         self.assertEqual(display.group.state, af.StatusState.SUCCESS)
 
+    def test_file_eta_uses_measured_bytes_and_completed_batches(self) -> None:
+        with patch("venv_recipes._terminal.time") as clock, Progress() as task:
+            clock.monotonic.return_value = 0.0
+            task.update("Extract", 512, unit="files", file_bytes=10 * MIB)
+            task.extracted()
+            task.update("Check files", 0, 512, "files")
+            assert task.display is not None
+            meter = task.display.active
+            self.assertEqual(meter.state, af.StatusState.RUNNING)
+
+            # Each batch costs one second plus half a second per MiB.
+            def sample(files: int, mib: int, seconds: float) -> None:
+                clock.monotonic.return_value = seconds
+                task.update("Check files", files, 512, "files", file_bytes=mib * MIB)
+
+            sample(128, 1, 1.5)
+            sample(256, 5, 4.5)
+            self.assertIsNone(meter.eta_seconds())
+            sample(384, 7, 6.5)
+            self.assertEqual(meter.eta_seconds(), 2.5)
+            self.assertIn("ETA 00:00:03", meter.view(110, af.DEFAULT_STYLE)[0])
+            sample(385, 8, 7.0)
+            self.assertEqual(meter.eta_seconds(), 2.5)
+            sample(512, 10, 9.0)
+            self.assertEqual(meter.eta_seconds(), 0)
+            self.assertFalse(task.selected)
+
+    def test_file_eta_waits_for_evidence_and_drops_an_invalid_size(self) -> None:
+        with patch("venv_recipes._terminal.time") as clock, Progress() as task:
+            clock.monotonic.return_value = 0.0
+            task.update("Extract", 1024, unit="files", file_bytes=100 * MIB)
+            task.extracted()
+            task.update("Check files", 0, 1024, "files")
+            assert task.display is not None
+            meter = task.display.active
+            for index, mib in enumerate((1, 3, 4), start=1):
+                clock.monotonic.return_value = float(index)
+                task.update(
+                    "Check files", 128 * index, 1024, "files", file_bytes=mib * MIB
+                )
+            # Three batches have completed, but only 4% of the bytes.
+            self.assertIsNone(meter.eta_seconds())
+            clock.monotonic.return_value = 4.0
+            task.update("Check files", 512, 1024, "files", file_bytes=10 * MIB)
+            self.assertIsNotNone(meter.eta_seconds())
+            task.update("Check files", 640, 1024, "files", file_bytes=101 * MIB)
+            self.assertIsNone(meter.eta_seconds())
+            self.assertTrue(task.enabled)
+            self.assertEqual(meter.current, 640)
+
+    def test_standalone_check_does_not_guess_a_byte_total(self) -> None:
+        with Progress() as task:
+            task.update("Check files", 0, 1024, "files")
+            task.update("Check files", 600, 1024, "files", file_bytes=4 * MIB)
+            assert task.display is not None
+            (line,) = task.display.active.view(110, af.DEFAULT_STYLE)
+            self.assertIn("600/1024 files", line)
+            self.assertNotIn("ETA", line)
+
     def test_unexpected_files_and_interrupts_never_report_success(self) -> None:
         for error, state in (
             (ValueError("extra file"), af.StatusState.FAILURE),

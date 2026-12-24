@@ -190,7 +190,9 @@ class Inventory:
         mode = "x" if executable and not self.windows else "-"
         self.hashes[unicodedata.normalize("NFC", path)] = mode + sha.hex()
         if self.progress is not None:
-            self.progress.update(self.phase, len(self.hashes), unit="files")
+            self.progress.update(
+                self.phase, len(self.hashes), unit="files", file_bytes=self.total
+            )
         return sha.hex()
 
     def copy(self, path: str, target: str, executable: bool) -> None:
@@ -229,7 +231,9 @@ def inventory_receipt(
             files, payload, target.root, target.executables, files.windows
         )
     if progress is not None:
-        progress.update(files.phase, len(files.hashes), unit="files")
+        progress.update(
+            files.phase, len(files.hashes), unit="files", file_bytes=files.total
+        )
     return files.receipt(target.sha256, commands)
 
 
@@ -397,9 +401,10 @@ def check_installation(
             return
     hashes: dict[str, str] = {}
     jobs = worker_count(workers)
+    checked_bytes = 0
     if progress is not None:
         progress.update(CHECK_FILES, 0, info["files"], "files")
-    for path, mode, sha_hex in ordered_map(
+    for path, mode, sha_hex, size in ordered_map(
         _hash_file, installed_paths(private(directory)), jobs
     ):
         relative = unicodedata.normalize("NFC", path.relative_to(directory).as_posix())
@@ -408,7 +413,14 @@ def check_installation(
         can_run = bool(mode & stat.S_IXUSR) and not target.tag.startswith("win")
         hashes[relative] = ("x" if can_run else "-") + sha_hex
         if progress is not None:
-            progress.update(CHECK_FILES, len(hashes), info["files"], "files")
+            checked_bytes += size
+            progress.update(
+                CHECK_FILES,
+                len(hashes),
+                info["files"],
+                "files",
+                file_bytes=checked_bytes,
+            )
     # The full scan already read the commands. Strip the mode marker to
     # compare their fresh digests with the independent command inventory.
     for name, executable in target.executables.items():
@@ -418,13 +430,13 @@ def check_installation(
         raise ValueError("SDK files differ from the pinned installation")
 
 
-def _hash_file(item: tuple[Path, int, int]) -> tuple[Path, int, str]:
+def _hash_file(item: tuple[Path, int, int]) -> tuple[Path, int, str, int]:
     path, mode, size = item
     with path.open("rb") as stream:
         sha, count = copy_hash(stream, None, size)
     if count != size:
         raise ValueError("SDK file changed during verification")
-    return path, mode, sha.hex()
+    return path, mode, sha.hex(), count
 
 
 def installed_paths(directory: Path) -> Generator[tuple[Path, int, int], None, None]:
