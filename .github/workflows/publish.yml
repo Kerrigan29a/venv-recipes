@@ -60,7 +60,7 @@ jobs:
     name: portability (${{ matrix.os }})
     if: github.event_name == 'pull_request' || !github.event.deleted
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -99,6 +99,9 @@ jobs:
         env:
           VENV_RECIPES_TEST_PYTHON: '3.9'
         run: uv run --no-project --python 3.14 python -W error -m unittest discover -s tests -p test_portability.py -v
+      - name: Validate official native tools and cleanup in disposable environments
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 13 && github.head_ref == 'codex/portable-artifact-report'
+        run: uv run --no-project --python 3.14 python -B -m scripts.validate_storage
 
   plan:
     if: >-
