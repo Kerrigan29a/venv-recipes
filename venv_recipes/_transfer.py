@@ -17,7 +17,7 @@ from http.client import HTTPMessage, IncompleteRead
 from typing import IO, Callable, TypeVar
 from urllib.parse import urlsplit
 
-from ._progress import Progress
+from ._progress import CHECK_HASH, Progress, byte_counter
 from ._sdk_tree import MIB, Reader, copy_hash
 
 _T = TypeVar("_T")
@@ -114,9 +114,7 @@ def retry(operation: Callable[[], _T], progress: Progress | None = None) -> _T:
                 raise
             delay = DELAYS[attempt]
         if progress is not None:
-            progress.update(
-                f"Retrying in {delay:g}s" if delay else "Restarting download"
-            )
+            progress.retry(delay)
         if delay:
             time.sleep(delay)
     raise AssertionError("Unreachable retry state")
@@ -141,10 +139,12 @@ class _Download:
     validator: str | None = None
 
     def _verified(self) -> bool:
-        if self.progress:
-            self.progress.update("Checking archive SHA-256")
+        length = self.dest.seek(0, os.SEEK_END)
         self.dest.seek(0)
-        sha, _ = copy_hash(self.dest, None, self.limit)
+        if self.progress is not None:
+            self.progress.received(length)
+        report = byte_counter(self.progress, CHECK_HASH, length)
+        sha, _ = copy_hash(self.dest, None, self.limit, report)
         self.dest.seek(0)
         return sha.hex() == self.expected
 
@@ -157,19 +157,18 @@ class _Download:
         self, stream: Reader, start: int, end: int | None, total: int | None
     ) -> None:
         position = start
-        label = "Resuming SDK download" if start else "Downloading SDK"
-        mib = (total + MIB - 1) // MIB if total else 0
-        if self.progress:
-            self.progress.update(label, position // MIB, mib, "MiB")
+        if self.progress is not None:
+            self.progress.transfer(start)
+        label = "Resume" if start else "Download"
+        report = byte_counter(self.progress, label, total, start=start)
         while data := stream.read(MIB):
             position += len(data)
             if position > self.limit or (end is not None and position > end):
                 raise ValueError("Download exceeded the declared size or size limit")
             if self.dest.write(data) != len(data):
                 raise OSError("Incomplete write to local archive")
-            if self.progress:
-                done = mib if position == total else position // MIB
-                self.progress.update(label, done, mib, "MiB")
+            if report:
+                report(position)
         if total is not None and position != total:
             raise IncompleteRead(b"", total - position)
 

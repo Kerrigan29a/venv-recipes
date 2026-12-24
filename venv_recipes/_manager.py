@@ -241,6 +241,7 @@ class Manager:
         return tag
 
     def settings(self) -> dict[str, object]:
+        """Only managed hosts reach the installed launcher and its manifest."""
         spec: dict[str, object] = {
             "targets": {tag: asdict(sdk) for tag, sdk in self.targets.items()},
             "redirect_hosts": self.redirect_hosts,
@@ -255,8 +256,6 @@ class Manager:
             spec["json_releases"] = asdict(self.source)
         if self.minimum_glibc:
             spec["minimum_glibc"] = self.minimum_glibc
-        if self.archives:
-            spec["archives"] = {tag: asdict(sdk) for tag, sdk in self.archives.items()}
         return spec
 
     @classmethod
@@ -271,8 +270,7 @@ class Manager:
             _templates(doc["targets"]),
             tuple(doc["redirect_hosts"]),
             doc["asset_versions"],
-            _templates(doc.get("archives", {})),
-            doc.get("minimum_glibc", {}),
+            minimum_glibc=doc.get("minimum_glibc", {}),
         )
 
     def target(

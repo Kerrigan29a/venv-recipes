@@ -4,18 +4,23 @@ This unofficial Python package manages [rclone releases](https://github.com/rclo
 
 ## Install
 
-Use Python 3.9 or newer. This manager uses only the standard library. The package version identifies the manager, independently of rclone releases.
+Use Python 3.9 or newer. The package version identifies the manager, independently of upstream releases. For a [TestPyPI preview](https://test.pypi.org/project/venv-rclone/), check that the manager version is available, install dependencies from PyPI first and keep the two indexes separate.
 
 ```sh
 uv venv .venv
 source .venv/bin/activate
-uv --no-config pip install --default-index https://test.pypi.org/simple/ --only-binary=:all: --no-deps venv-rclone==0.2.0
+uv --no-config pip install --only-binary=:all: ansi-footer==0.8.0
+uv --no-config pip install --default-index https://test.pypi.org/simple/ --only-binary=:all: --no-deps venv-rclone==0.3.0
 rclone version
 ```
 
-On Windows, activate with `.\.venv\Scripts\Activate.ps1` in PowerShell. This example uses the [TestPyPI preview](https://test.pypi.org/project/venv-rclone/0.2.0/). Once the same release is available on PyPI, use `uv pip install --only-binary=:all: venv-rclone==0.2.0`. Keep the two indexes separate.
+On Windows, activate with `.\.venv\Scripts\Activate.ps1` in PowerShell. Once the same release is available on PyPI, use `uv pip install --only-binary=:all: venv-rclone==0.3.0` in a fresh environment.
 
-Installing by name trusts the Python wheel. For a pinned installation, obtain [requirements.txt](https://github.com/Kerrigan29a/venv-recipes/blob/main/recipes/rclone/requirements.txt) from a reviewed commit matching this release. In the install command, replace `venv-rclone==0.2.0` with `--require-hashes -r requirements.txt` **before running any package code**.
+Installing by name trusts the manager and its dependencies. For [installation by hash](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/security.md#install-from-an-approved-lock), obtain [requirements.txt](https://github.com/Kerrigan29a/venv-recipes/blob/main/recipes/rclone/requirements.txt) from a reviewed commit matching this release before running any package code.
+
+On first installation, `Check SHA-256` verifies the archive before extraction. `Check files` then reads the installed files and compares them with the inventory. A resumed download counts saved bytes in the percentage and only new bytes in the speed.
+
+Progress uses `ansi-footer` on interactive standard error. Set `VENV_RECIPES_PROGRESS` to `auto` (default), `dark`, `light`, `ascii`, `plain` for a text counter or `off` for silence. Set `NO_COLOR=1` to keep Unicode without color. Redirecting standard error disables the display.
 
 ## Manage versions
 
@@ -52,14 +57,14 @@ Add `--archive PATH` to the first command for an offline install. `venv-rclone l
 To reconstruct the manager itself before installation, use a trusted generator and matching README with the downloaded wheel.
 
 ```sh
-venv-recipes verify-manager venv_rclone-0.2.0-py3-none-any.whl --manifest-sha256 9ded2c054de8a92ca739ea3a899b1b84290d34c96afa19abe35d733b571b7fa2 --readme recipes/rclone/README.md
+venv-recipes verify-manager venv_rclone-0.3.0-py3-none-any.whl --manifest-sha256 f63f9e06a98238d15a386b3ddeacaa21cced6074d3e8fe4b5d772f22986662cd --readme recipes/rclone/README.md
 ```
 
 ## Platforms and downloads
 
 Targets include macOS on Intel and Apple silicon, Windows on x86, x86-64 and ARM64, and Linux on x86, x86-64, ARMv5, ARMv6, ARMv7 and ARM64. The macOS 15 minimum is provisional. The 1.76.1 binaries declare macOS 26, so test your deployment before relying on an older OS.
 
-The manager selects from 11 host targets. The [generator](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/recipes.md#upstream-archives) can fetch 18 further ZIPs covering AIX, BSD, Solaris, Plan 9 and Linux MIPS.
+The manager selects from 11 host targets. The [generator](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/recipes.md#upstream-archives) can fetch additional builds listed in the [catalog](https://github.com/Kerrigan29a/venv-recipes/blob/main/recipes/README.md).
 
 At 1.76.1, the macOS and Linux x86-64 and ARM64 archives and the Windows x86-64 archive were about 27–34 MiB. Allow additional space for extraction and installed versions. Retry an interrupted download with the same command. The manager keeps partial files under `cache/downloads` by SHA-256, requests missing bytes when supported and checks the whole file again. Set `VENV_RECIPES_OFFLINE=1` to disable network access by the manager. The native tool can still use the network.
 

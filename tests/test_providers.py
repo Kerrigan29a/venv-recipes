@@ -64,7 +64,9 @@ class CatalogProviderTests(unittest.TestCase):
             manager, ["freebsd-amd64"], "2.11rc1", SHA, offline=True
         )
         self.assertEqual(offline.url, BASE + "demo2.11rc1.bsd.tar.gz")
-        self.assertEqual(Manager.from_settings(json.dumps(manager.settings())), manager)
+        installed = Manager.from_settings(json.dumps(manager.settings()))
+        self.assertEqual(installed, replace(manager, archives={}))
+        self.assertNotIn("archives", manager.settings())
 
     def test_reject_unsafe_origins_and_filenames(self) -> None:
         for location in (

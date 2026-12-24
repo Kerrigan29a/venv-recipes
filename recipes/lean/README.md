@@ -4,19 +4,26 @@ This unofficial package manages [Lean 4 releases](https://github.com/leanprover/
 
 ## Install
 
+Use Python 3.9 or newer. The package version identifies the manager, independently of upstream releases. For a [TestPyPI preview](https://test.pypi.org/project/venv-lean4/), check that the manager version is available, install dependencies from PyPI first and keep the two indexes separate.
+
 ```bash
 uv venv --python 3.14 .venv
 source .venv/bin/activate
-uv --no-config pip install --default-index https://test.pypi.org/simple/ --only-binary=:all: --no-deps venv-lean4==0.2.0
+uv --no-config pip install --only-binary=:all: ansi-footer==0.8.0
+uv --no-config pip install --default-index https://test.pypi.org/simple/ --only-binary=:all: --no-deps venv-lean4==0.3.0
 lean --version
 lake --version
 ```
 
-On Windows, replace the activation line with `.\.venv\Scripts\Activate.ps1` in PowerShell. This example uses Python 3.14 and the [TestPyPI preview](https://test.pypi.org/project/venv-lean4/0.2.0/). Once the same release is available on PyPI, use `uv pip install --only-binary=:all: venv-lean4==0.2.0`. The package version identifies the manager. It does not pin Lean.
+On Windows, activate with `.\.venv\Scripts\Activate.ps1` in PowerShell. Once the same release is available on PyPI, use `uv pip install --only-binary=:all: venv-lean4==0.3.0` in a fresh environment.
 
-Installing by name trusts the Python wheel and any decoder. **Before running any of their code**, you can pin the wheel by replacing `venv-lean4==0.2.0` in the Python 3.14 example with `--require-hashes -r requirements.txt`. Obtain [requirements.txt](https://github.com/Kerrigan29a/venv-recipes/blob/main/recipes/lean/requirements.txt) from a reviewed commit matching the package. Check the dependency versions and hashes independently.
+The example uses a Python 3.14 build with `compression.zstd`. For TestPyPI on Python 3.9, install `backports.zstd==1.3.0` from PyPI alongside `ansi-footer`. On Python 3.10–3.13 use `backports.zstd==1.9.0`. A regular PyPI installation selects the decoder automatically.
 
-A maintained Python with `compression.zstd` (3.14+) avoids an extra dependency. Python 3.9 uses `backports.zstd==1.3.0`. Python 3.10–3.13 use `backports.zstd==1.9.0`. When installing the preview from TestPyPI, install the applicable decoder from PyPI first and request only the preview wheel from TestPyPI. See the [separate index commands](https://github.com/Kerrigan29a/venv-recipes#install-a-package).
+Installing by name trusts the manager and its dependencies. For [installation by hash](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/security.md#install-from-an-approved-lock), obtain [requirements.txt](https://github.com/Kerrigan29a/venv-recipes/blob/main/recipes/lean/requirements.txt) from a reviewed commit matching this release before running any package code.
+
+On first installation, `Check SHA-256` verifies the archive before extraction. `Check files` then reads the installed files and compares them with the inventory. A resumed download counts saved bytes in the percentage and only new bytes in the speed.
+
+Progress uses `ansi-footer` on interactive standard error. Set `VENV_RECIPES_PROGRESS` to `auto` (default), `dark`, `light`, `ascii`, `plain` for a text counter or `off` for silence. Set `NO_COLOR=1` to keep Unicode without color. Redirecting standard error disables the display.
 
 ## Choose a version
 
@@ -52,7 +59,7 @@ The first command verifies the installed SDK and prints a platform-specific lock
 
 In a fresh environment on the same platform, `venv-lean4 use --lock lean-sdk.lock.json` downloads only the approved SDK and requires the expected installation digest. Add `--archive PATH` to work entirely offline. Another offline option is `venv-lean4 use 4.37.1 --archive PATH --sha256 "$APPROVED_SHA256"`. With an explicit archive and digest, you supply the trust decision.
 
-Use `VENV_RECIPES_OFFLINE=1` to disable network access by the manager. Lake, Lean and project code can still access the network. The GitHub API can rate-limit discovery. Existing SDKs continue to work. Progress appears on interactive standard error. Use `VENV_RECIPES_PROGRESS=off` to hide it or `ansi-footer` to opt into an independently trusted `ansi_footer` module on Python 3.12+.
+Use `VENV_RECIPES_OFFLINE=1` to disable network access by the manager. Lake, Lean and project code can still access the network. The GitHub API can rate-limit discovery. Existing SDKs continue to work.
 
 ## Interrupted downloads
 
@@ -100,8 +107,8 @@ Use a fresh environment. The retired TestPyPI preview used a different name and 
 Use a trusted copy of [Venv Recipes](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/security.md#verify-a-manager) from the matching release commit and a separately approved manifest digest. A digest copied from an untrusted package page cannot authenticate that package.
 
 ```bash
-python3.14 -m venv_recipes verify-manager venv_lean4-0.2.0-py3-none-any.whl \
-  --manifest-sha256 2632bf7f7f51d2be2c08dabd8dee822cb7bb8e5ab3470a07ca6ce5be3fc325ba \
+python3.14 -m venv_recipes verify-manager venv_lean4-0.3.0-py3-none-any.whl \
+  --manifest-sha256 926e5a4458c05c6c2552490e8fb564238687eda99e70f16d0653679545650441 \
   --readme recipes/lean/README.md --requirements verified.txt
 ```
 

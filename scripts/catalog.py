@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import ssl
 import sys
 import time
 import urllib.error
@@ -19,7 +20,9 @@ from venv_recipes.wheel import MAX_WHEEL, wheel_name
 TEST = "test.pypi.org"
 PRODUCTION = "pypi.org"
 INDEXES = {"testpypi": TEST, "pypi": PRODUCTION}
-DELAYS = (0, 2, 4, 8, 16, 30)
+DELAYS = (0, 2, 4, 8, 16, 30, 30, 30)
+REQUEST_TIMEOUT = 30
+CONFIRM_BUDGET = 180
 RECIPE = r"[a-z][a-z0-9_-]*"
 PROJECT = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 VERSION = r"[0-9]+(?:\.[0-9]+){1,3}(?:\.post[0-9]+)?"
@@ -61,7 +64,7 @@ def published(host: str, project: str, version: str) -> str | None:
         raise ValueError("Unexpected package index")
     url = f"https://{host}/pypi/{project}/{version}/json"
     try:
-        with urllib.request.urlopen(url, timeout=30) as response:
+        with urllib.request.urlopen(url, timeout=REQUEST_TIMEOUT) as response:
             if response.url != url:
                 raise ValueError(f"Unexpected redirect from {host}")
             release = json.loads(bounded(response, 4 * MIB))
@@ -159,9 +162,15 @@ def confirm(index: str, project: str, version: str, expected: str) -> None:
     host = INDEXES[index]
     if not re.fullmatch(SHA256, expected):
         raise ValueError("Invalid expected release digest")
+    deadline = time.monotonic() + CONFIRM_BUDGET
     for delay in DELAYS:
+        # Leave room for the next request and for the runner to report failure.
+        if time.monotonic() + delay + REQUEST_TIMEOUT > deadline:
+            break
         if delay:
             time.sleep(delay)
+        if time.monotonic() + REQUEST_TIMEOUT > deadline:
+            break
         try:
             if present(host, project, version, expected):
                 print(
@@ -169,11 +178,17 @@ def confirm(index: str, project: str, version: str, expected: str) -> None:
                 )
                 return
         except urllib.error.HTTPError as error:
-            if error.code != 429 and error.code < 500:
+            if error.code not in (408, 429, 500, 502, 503, 504):
                 raise
-        except (urllib.error.URLError, TimeoutError):
+        except urllib.error.URLError as error:
+            if isinstance(error.reason, ssl.SSLError):
+                raise
+        except (TimeoutError, ConnectionError):
             continue
-    raise RuntimeError(f"Could not confirm {project} {version} on {host}")
+    raise RuntimeError(
+        f"Could not confirm {project} {version} on {host}. "
+        "Check the index and retry the verification job before repeating any upload."
+    )
 
 
 def main() -> None:

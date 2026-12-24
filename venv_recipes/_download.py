@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 
 from ._binary import BinaryLayout, selected_entries
 from ._parallel import ordered_map, worker_count
-from ._progress import Progress
+from ._progress import CHECK_FILES, CHECK_HASH, Progress, byte_counter
 from ._sdk_tree import (
     MAX_ENTRIES,
     MAX_SDK,
@@ -128,23 +128,18 @@ def receive(
             )
         guard = Redirects({urlsplit(target.url).netloc.lower(), *hosts})
         if progress is not None:
-            progress.update("Connecting to upstream")
+            progress.update("Connecting")
         download(target.url, target.sha256, dest, MAX_SDK, guard, 120, progress)
         return
     if not source.is_file():
         raise ValueError("Expected a regular SDK archive")
     with source.open("rb") as stream:
         length = os.fstat(stream.fileno()).st_size
-        total = (length + MIB - 1) // MIB
-
-        def update(size: int) -> None:
-            if progress is not None:
-                done = total if size == length else size // MIB
-                progress.update("Reading SDK archive", done, total, "MiB")
-
-        sha, _ = copy_hash(stream, dest, MAX_SDK, update)
+        report = byte_counter(progress, "Read archive", length)
+        sha, count = copy_hash(stream, dest, MAX_SDK, report)
     if progress is not None:
-        progress.update("Checking archive SHA-256")
+        progress.received(count, local=True)
+        progress.update(CHECK_HASH)
     if sha.hex() != target.sha256:
         raise ValueError("SDK archive SHA-256 mismatch")
     dest.seek(0)
@@ -173,6 +168,9 @@ class Inventory:
         self.total = 0
         self.hashes: dict[str, str] = {}
         self.sizes: dict[str, int] = {}
+        self.phase = "Extract" if root else "Measure"
+        if progress is not None:
+            progress.update(self.phase, unit="files")
 
     def add(self, path: str, source: Reader | bytes, executable: bool) -> str:
         if isinstance(source, bytes):
@@ -192,7 +190,9 @@ class Inventory:
         mode = "x" if executable and not self.windows else "-"
         self.hashes[unicodedata.normalize("NFC", path)] = mode + sha.hex()
         if self.progress is not None:
-            self.progress.update("Extracting SDK", len(self.hashes), unit="files")
+            self.progress.update(
+                self.phase, len(self.hashes), unit="files", file_bytes=self.total
+            )
         return sha.hex()
 
     def copy(self, path: str, target: str, executable: bool) -> None:
@@ -231,7 +231,9 @@ def inventory_receipt(
             files, payload, target.root, target.executables, files.windows
         )
     if progress is not None:
-        progress.update("Verifying SDK inventory")
+        progress.update(
+            files.phase, len(files.hashes), unit="files", file_bytes=files.total
+        )
     return files.receipt(target.sha256, commands)
 
 
@@ -301,9 +303,8 @@ def _archive(
             # Recheck the file before any offline reuse, regardless of its name.
             complete = False
             if handle.st_size:
-                if progress is not None:
-                    progress.update("Checking cached archive SHA-256")
-                sha, _ = copy_hash(partial, None, MAX_SDK)
+                report = byte_counter(progress, "Read cache", handle.st_size)
+                sha, _ = copy_hash(partial, None, MAX_SDK, report)
                 partial.seek(0)
                 complete = sha.hex() == target.sha256
             if not complete:
@@ -342,6 +343,8 @@ def install(
         folder = pending / "tree"
         folder.mkdir(mode=0o700, parents=True)
         with _archive(target, hosts, Path(work), source, cache, progress) as archive:
+            if progress is not None:
+                progress.verified()
             raw = inventory_receipt(target, archive, folder, progress)
         if target.receipt_sha256 is not None:
             check_receipt(raw, target)
@@ -363,6 +366,10 @@ def check_installation(
     workers: int | None = None,
 ) -> None:
     """Check the selected executable on launch, or the complete tree on request."""
+    if progress is not None:
+        progress.version = target.version
+        if command is None:
+            progress.update(CHECK_FILES)
     with private(directory / RECEIPT).open("rb") as stream:
         raw = bounded(stream, MIB)
     check_receipt(raw, target)
@@ -382,13 +389,22 @@ def check_installation(
             raise ValueError(f"Missing SDK command: {name}")
         if command is not None:
             with path.open("rb") as stream:
-                sha, _ = copy_hash(stream, None, MAX_TREE)
+                report = byte_counter(
+                    progress,
+                    "Check executable",
+                    os.fstat(stream.fileno()).st_size,
+                    defer=True,
+                )
+                sha, _ = copy_hash(stream, None, MAX_TREE, report)
             if sha.hex() != commands[name]:
                 raise ValueError(f"SDK command changed: {name}")
             return
     hashes: dict[str, str] = {}
     jobs = worker_count(workers)
-    for path, mode, sha_hex in ordered_map(
+    checked_bytes = 0
+    if progress is not None:
+        progress.update(CHECK_FILES, 0, info["files"], "files")
+    for path, mode, sha_hex, size in ordered_map(
         _hash_file, installed_paths(private(directory)), jobs
     ):
         relative = unicodedata.normalize("NFC", path.relative_to(directory).as_posix())
@@ -397,8 +413,13 @@ def check_installation(
         can_run = bool(mode & stat.S_IXUSR) and not target.tag.startswith("win")
         hashes[relative] = ("x" if can_run else "-") + sha_hex
         if progress is not None:
+            checked_bytes += size
             progress.update(
-                "Checking installed SDK", len(hashes), info["files"], "files"
+                CHECK_FILES,
+                len(hashes),
+                info["files"],
+                "files",
+                file_bytes=checked_bytes,
             )
     # The full scan already read the commands. Strip the mode marker to
     # compare their fresh digests with the independent command inventory.
@@ -409,13 +430,13 @@ def check_installation(
         raise ValueError("SDK files differ from the pinned installation")
 
 
-def _hash_file(item: tuple[Path, int, int]) -> tuple[Path, int, str]:
+def _hash_file(item: tuple[Path, int, int]) -> tuple[Path, int, str, int]:
     path, mode, size = item
     with path.open("rb") as stream:
         sha, count = copy_hash(stream, None, size)
     if count != size:
         raise ValueError("SDK file changed during verification")
-    return path, mode, sha.hex()
+    return path, mode, sha.hex(), count
 
 
 def installed_paths(directory: Path) -> Generator[tuple[Path, int, int], None, None]:

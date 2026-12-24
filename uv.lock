@@ -7,6 +7,18 @@ resolution-markers = [
 ]
 
 [[package]]
+name = "ansi-footer"
+version = "0.8.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "wcwidth" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ab/dc/febf30697b346707db93ba7fdc3dd76cdeee56c882801833163429aa14c9/ansi_footer-0.8.0.tar.gz", hash = "sha256:f3189a7b34b7ff34bef9aac5aec6242c18f6ff56a9f30b0809b53caee536eede" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/24/ce/f1db4236d68b3017d062def8259bd6228d5228e39bbf4eccfadbd8d6e82d/ansi_footer-0.8.0-py3-none-any.whl", hash = "sha256:4cc5531476c287cec7b55a0888c6cad3350dc5f31d9f8c10e62fdbf204c64577" },
+]
+
+[[package]]
 name = "ast-serialize"
 version = "0.13.1"
 source = { registry = "https://pypi.org/simple" }
@@ -404,7 +416,7 @@ wheels = [
 
 [[package]]
 name = "venv-recipes"
-version = "0.10.0"
+version = "0.11.0"
 source = { editable = "." }
 
 [package.optional-dependencies]
@@ -414,6 +426,7 @@ zstd = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "ansi-footer" },
     { name = "mypy" },
     { name = "ruff" },
     { name = "ty" },
@@ -425,7 +438,17 @@ provides-extras = ["zstd"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "ansi-footer", specifier = "==0.8.0" },
     { name = "mypy", specifier = "==2.5.0" },
     { name = "ruff", specifier = "==0.17.8" },
     { name = "ty", specifier = "==1.5.0" },
+]
+
+[[package]]
+name = "wcwidth"
+version = "0.8.5"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/66/55/6f6b20e3437c832ec6d9cb02ac7555046f2836a89d593530a5895420bf69/wcwidth-0.8.5.tar.gz", hash = "sha256:720336056169eac7744c5a84165d563cc6f569652615071cbfd575f131e7537f" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/2e/b6/138605bb73076873eb382840af4239127d197bbc3d43e7743e15e80278b0/wcwidth-0.8.5-py3-none-any.whl", hash = "sha256:04c88cff9dc3766fe621898afcaff8af3d803b4268804c348f6d973d61e862dc" },
 ]

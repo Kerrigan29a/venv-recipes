@@ -9,11 +9,11 @@ import subprocess
 import sys
 import tarfile
 import zipfile
-from contextlib import closing
 from dataclasses import dataclass
 from http.client import HTTPException
 from pathlib import Path
 
+from ._download import host_key
 from ._manager import Manager
 from ._parallel import workers
 from ._progress import Progress
@@ -80,6 +80,12 @@ class Commands:
     launcher: Launcher
     manager: Manager
 
+    def progress(self, selection: Selection) -> Progress:
+        host, cpu = host_key(selection.tag).split("-", 1)
+        system = "macOS" if host == "darwin" else host.title()
+        name = self.manager.targets[selection.tag].commands[0]
+        return Progress(name=name, host=f"{system} {cpu}")
+
     def manage(self, selection: Selection, args: argparse.Namespace) -> None:
         if args.action == "list":
             selection.list_versions(args.installed, args.all)
@@ -99,7 +105,7 @@ class Commands:
             if lock is not None:
                 path = lock.parent.resolve(strict=True) / lock.name
                 locked = self.manager.read_lock(selection.tag, path)
-            with closing(Progress()) as progress:
+            with self.progress(selection) as progress:
                 if args.action == "use":
                     target = selection.use(
                         locked.version if locked else args.version,
@@ -130,7 +136,7 @@ class Commands:
                 assert args is not None
                 self.manage(selection, args)
                 return 0
-            with closing(Progress()) as progress:
+            with self.progress(selection) as progress:
                 target = selection.launch_target(command, progress)
             folder = selection.folder(target)
         except (

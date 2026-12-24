@@ -4,18 +4,23 @@ This unofficial Python package manages [GitHub CLI releases](https://github.com/
 
 ## Install
 
-Use Python 3.9 or newer. This manager uses only the standard library. The package version identifies the manager, independently of GitHub CLI releases.
+Use Python 3.9 or newer. The package version identifies the manager, independently of upstream releases. For a [TestPyPI preview](https://test.pypi.org/project/venv-gh/), check that the manager version is available, install dependencies from PyPI first and keep the two indexes separate.
 
 ```sh
 uv venv .venv
 source .venv/bin/activate
-uv --no-config pip install --default-index https://test.pypi.org/simple/ --only-binary=:all: --no-deps venv-gh==0.2.0
+uv --no-config pip install --only-binary=:all: ansi-footer==0.8.0
+uv --no-config pip install --default-index https://test.pypi.org/simple/ --only-binary=:all: --no-deps venv-gh==0.3.0
 gh --version
 ```
 
-On Windows, activate with `.\.venv\Scripts\Activate.ps1` in PowerShell. This example uses the [TestPyPI preview](https://test.pypi.org/project/venv-gh/0.2.0/). Once the same release is available on PyPI, use `uv pip install --only-binary=:all: venv-gh==0.2.0`. Keep the two indexes separate.
+On Windows, activate with `.\.venv\Scripts\Activate.ps1` in PowerShell. Once the same release is available on PyPI, use `uv pip install --only-binary=:all: venv-gh==0.3.0` in a fresh environment.
 
-Installing by name trusts the Python wheel. For a pinned installation, obtain [requirements.txt](https://github.com/Kerrigan29a/venv-recipes/blob/main/recipes/gh/requirements.txt) from a reviewed commit matching this release. In the install command, replace `venv-gh==0.2.0` with `--require-hashes -r requirements.txt` **before running any package code**.
+Installing by name trusts the manager and its dependencies. For [installation by hash](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/security.md#install-from-an-approved-lock), obtain [requirements.txt](https://github.com/Kerrigan29a/venv-recipes/blob/main/recipes/gh/requirements.txt) from a reviewed commit matching this release before running any package code.
+
+On first installation, `Check SHA-256` verifies the archive before extraction. `Check files` then reads the installed files and compares them with the inventory. A resumed download counts saved bytes in the percentage and only new bytes in the speed.
+
+Progress uses `ansi-footer` on interactive standard error. Set `VENV_RECIPES_PROGRESS` to `auto` (default), `dark`, `light`, `ascii`, `plain` for a text counter or `off` for silence. Set `NO_COLOR=1` to keep Unicode without color. Redirecting standard error disables the display.
 
 ## Manage versions
 
@@ -52,7 +57,7 @@ Add `--archive PATH` to the first command for an offline install. `venv-gh lock`
 To reconstruct the manager itself before installation, use a trusted generator and matching README with the downloaded wheel.
 
 ```sh
-venv-recipes verify-manager venv_gh-0.2.0-py3-none-any.whl --manifest-sha256 6d1b3e9380e35bed0e3763cc0998a2f1a23d30616f0ad77c9afeb6e70f7204df --readme recipes/gh/README.md
+venv-recipes verify-manager venv_gh-0.3.0-py3-none-any.whl --manifest-sha256 2582bf76db112cf96d28ad777ac34e63d65f34a6579f0af8e787030c08c1d612 --readme recipes/gh/README.md
 ```
 
 ## Platforms and downloads

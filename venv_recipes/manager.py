@@ -11,24 +11,45 @@ from pathlib import Path
 
 from . import Manager, Package, Runtime, filename, require
 from ._download import Target, inventory_receipt, receive
+from ._progress import Progress
 from ._releases import exact_version, sha256
 from ._sdk_tree import MIB, bounded
 from .wheel import MAX_WHEEL, digest, pack, wheel_name
 
 SOURCE = "https://github.com/Kerrigan29a/venv-recipes"
 SCHEMA = 4
+_RUNTIME_FILES = (
+    "_runtime.py",
+    "archives.py",
+    "_sdk_tree.py",
+    "_download.py",
+    "_transfer.py",
+    "_progress.py",
+    "_terminal.py",
+    "_releases.py",
+    "_manager.py",
+    "_selection.py",
+    "_commands.py",
+    "_parallel.py",
+    "_binary.py",
+)
 
 
 def module_name(name: str) -> str:
     return "_venv_recipes_" + name.replace("-", "_")
 
 
-def measure(target: Target, hosts: tuple[str, ...], directory: Path | None) -> Target:
+def measure(
+    target: Target,
+    hosts: tuple[str, ...],
+    directory: Path | None,
+    progress: Progress | None = None,
+) -> Target:
     """Derive a stable receipt from the approved archive without running the SDK."""
     source = directory / filename(target.url) if directory is not None else None
     with tempfile.TemporaryFile() as archive:
-        receive(target, hosts, source, archive)
-        receipt = digest(inventory_receipt(target, archive))
+        receive(target, hosts, source, archive, progress)
+        receipt = digest(inventory_receipt(target, archive, progress=progress))
     return replace(target, receipt_sha256=receipt)
 
 
@@ -58,7 +79,11 @@ def resolve_sdks(
 
 
 def save_sdk(
-    manager: Manager, target: Target, output: Path, directory: Path | None
+    manager: Manager,
+    target: Target,
+    output: Path,
+    directory: Path | None,
+    progress: Progress | None = None,
 ) -> tuple[Path, str]:
     """Save a verified upstream archive without overwriting an existing file."""
     name = filename(target.url)
@@ -70,7 +95,7 @@ def save_sdk(
     with tempfile.TemporaryDirectory(dir=output) as temp:
         path = Path(temp) / name
         with path.open("x+b") as file:
-            receive(target, manager.redirect_hosts, source, file)
+            receive(target, manager.redirect_hosts, source, file, progress)
         os.link(path, dest)
     return dest, target.sha256
 
@@ -124,9 +149,9 @@ def render_manager(package: Package) -> tuple[str, bytes]:
         scripts.append(f"{command} = {module}:run_{i}")
         source += f"\n\ndef run_{i}():\n    return _commands.run({command!r})\n"
 
-    requirements = ""
+    requirements = "Requires-Dist: ansi-footer==0.8.0\n"
     if any(t.archive.endswith(".tar.zst") for t in manager.targets.values()):
-        requirements = (
+        requirements += (
             'Requires-Dist: backports.zstd==1.3.0; python_version < "3.10"\n'
             'Requires-Dist: backports.zstd==1.9.0; python_version >= "3.10" and python_version < "3.14"\n'
         )
@@ -148,22 +173,8 @@ def render_manager(package: Package) -> tuple[str, bytes]:
         ).encode(),
         f"{info}/upstream.json": raw,
     }
-    parts = (
-        "_runtime.py",
-        "archives.py",
-        "_sdk_tree.py",
-        "_download.py",
-        "_transfer.py",
-        "_progress.py",
-        "_releases.py",
-        "_manager.py",
-        "_selection.py",
-        "_commands.py",
-        "_parallel.py",
-        "_binary.py",
-    )
     root = Path(__file__).parent
-    for part in parts:
+    for part in _RUNTIME_FILES:
         files[f"{module}/{part}"] = (root / part).read_text(encoding="utf-8").encode()
     if package.runtime.plugin is not None:
         files[f"{module}/plugin.py"] = package.runtime.plugin.encode()
@@ -190,7 +201,8 @@ def verify_manager(wheel: Path, manifest_sha256: str, readme: str) -> str:
         raise ValueError("Expected a universal Python wheel")
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         names = archive.namelist()
-        if len(names) > 20 or len(names) != len(set(names)):
+        # Five dist-info files including RECORD, __init__.py and an optional plugin.
+        if len(names) > len(_RUNTIME_FILES) + 7 or len(names) != len(set(names)):
             raise ValueError("Unexpected or duplicate manager entries")
 
         def read(path: str) -> bytes:

@@ -4,7 +4,9 @@ This directory holds dated research, decisions and experimental results. For cur
 
 | Note | Scope |
 |---|---|
-| [Essential and accidental complexity](complexity.md) | Measured coupling between recipes, managers and releases, and the outcome of the review |
+| [Terminal progress](terminal-progress.md) | Three layouts, the ansi-footer examples and the effect of retries on percentages and time estimates |
+| [Complexity after the switch to managers](complexity-0.2.md) | Repeated verification, command ownership, package inputs and release recovery in 0.2.0 |
+| [First complexity review](complexity.md) | Measured coupling before the move to manager-only releases and the outcome of the review |
 | [File integrity](file-integrity.md) | External verification, thread counts, the GIL and inventory formats |
 | [Finding runtime writes](filesystem-observation.md) | Source review, directory snapshots, OS tracing, a measured comparison and cleanup decisions |
 | [Threat model](threat-model.md) | Supply chain threats, current safeguards, remaining risks, priorities and verification results |

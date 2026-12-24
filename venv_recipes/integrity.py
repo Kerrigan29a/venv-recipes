@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import IO
 
 from ._parallel import ordered_map, worker_count
+from ._progress import Progress, byte_counter
 from ._sdk_tree import MIB, copy_hash
 
 MAX_LINE = 256 * 1024
@@ -182,7 +183,12 @@ def _records(
 
 
 def snapshot(
-    venv: Path, output: Path, workers: int | None = None, *, resume: bool = False
+    venv: Path,
+    output: Path,
+    workers: int | None = None,
+    *,
+    resume: bool = False,
+    progress: Progress | None = None,
 ) -> str:
     """Stream a resumable inventory and expose only a completed reference."""
     jobs = worker_count(workers)
@@ -209,9 +215,13 @@ def snapshot(
 
             write({"venv-recipes-inventory": 1})
             count = 0
+            if progress is not None:
+                progress.update("Recording inventory", unit="paths")
             for key, value in _records(root, work, jobs, resume):
                 write([key, value])
                 count += 1
+                if progress is not None:
+                    progress.update("Recording inventory", count, unit="paths")
             write({"complete": count})
             file.flush()
             os.fsync(file.fileno())
@@ -256,7 +266,14 @@ def _order(key: str) -> tuple[str, ...]:
     return () if key == "." else tuple(key.split("/"))
 
 
-def audit(venv: Path, baseline: Path, sha256: str, workers: int | None = None) -> int:
+def audit(
+    venv: Path,
+    baseline: Path,
+    sha256: str,
+    workers: int | None = None,
+    *,
+    progress: Progress | None = None,
+) -> int:
     """Check all bytes from scratch, including files seen in past inventory runs."""
     jobs = worker_count(workers)
     root = _locations(venv, baseline)
@@ -273,13 +290,18 @@ def audit(venv: Path, baseline: Path, sha256: str, workers: int | None = None) -
 
     with tempfile.TemporaryFile() as sealed:
         with baseline.open("rb") as stream:
-            sha, _ = copy_hash(stream, sealed, MAX_BASELINE)
+            report = byte_counter(
+                progress, "Checking baseline SHA-256", os.fstat(stream.fileno()).st_size
+            )
+            sha, _ = copy_hash(stream, sealed, MAX_BASELINE, report)
         if sha.hex() != sha256:
             raise ValueError("SHA-256 mismatch for environment baseline")
         sealed.seek(0)
         expected = _reference(sealed)
         before = next(expected, None)
         count = 0
+        if progress is not None:
+            progress.update("Checking environment", unit="paths")
         for path, _, value in ordered_map(_entry, _paths(root), jobs):
             key = path.relative_to(root).as_posix()
             while before is not None and _order(before[0]) < _order(key):
@@ -292,6 +314,8 @@ def audit(venv: Path, baseline: Path, sha256: str, workers: int | None = None) -
                     difference("changed", key)
                 before = next(expected, None)
             count += 1
+            if progress is not None:
+                progress.update("Checking environment", count, unit="paths")
         while before is not None:
             difference("removed", before[0])
             before = next(expected, None)

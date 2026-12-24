@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "venv-recipes"
-version = "0.10.0"
+version = "0.11.0"
 description = "Build and verify tool version managers for Python virtual environments"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -21,7 +21,7 @@ zstd = ["backports.zstd==1.9.0; python_version < '3.14'"]
 venv-recipes = "venv_recipes.__main__:main"
 
 [dependency-groups]
-dev = ["mypy==2.5.0", "ruff==0.17.8", "ty==1.5.0"]
+dev = ["ansi-footer==0.8.0", "mypy==2.5.0", "ruff==0.17.8", "ty==1.5.0"]
 
 [tool.uv.build-backend]
 module-root = ""

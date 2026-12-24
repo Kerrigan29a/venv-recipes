@@ -58,7 +58,7 @@ extra = (
 
 recipe = Package(
     name="venv-go",
-    version="0.2.0",
+    version="0.3.0",
     license="BSD-3-Clause",
     runtime=Runtime(
         directories={

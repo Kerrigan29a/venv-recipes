@@ -1,1 +1,3 @@
-venv-rclone==0.2.0 --hash=sha256:d8f6311dfa74224eaaf1c08ea72514b6ed850ce3e91d7646f0a349d22dce48af
+venv-rclone==0.3.0 --hash=sha256:4965400691f2b83e2aa5a67fccfc4837a0294abf20d2cb1ebcf6ac69bccccc23
+ansi-footer==0.8.0 --hash=sha256:4cc5531476c287cec7b55a0888c6cad3350dc5f31d9f8c10e62fdbf204c64577
+wcwidth==0.8.5 --hash=sha256:04c88cff9dc3766fe621898afcaff8af3d803b4268804c348f6d973d61e862dc

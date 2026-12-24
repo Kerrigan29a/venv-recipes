@@ -2,11 +2,13 @@ import argparse
 import json
 import tarfile
 import zipfile
+from contextlib import closing
 from http.client import HTTPException
 from pathlib import Path
 
 from . import BinaryTemplate
 from ._parallel import workers
+from ._progress import Progress
 from .integrity import audit as audit_environment
 from .integrity import snapshot
 from .loader import load
@@ -105,9 +107,20 @@ def main() -> None:
     args = parser.parse_args()
     try:
         if args.action == "snapshot":
-            print(snapshot(args.venv, args.output, args.jobs, resume=args.resume))
+            with closing(Progress(default="plain")) as progress:
+                pin = snapshot(
+                    args.venv,
+                    args.output,
+                    args.jobs,
+                    resume=args.resume,
+                    progress=progress,
+                )
+            print(pin)
         elif args.action == "audit":
-            count = audit_environment(args.venv, args.baseline, args.sha256, args.jobs)
+            with closing(Progress(default="plain")) as progress:
+                count = audit_environment(
+                    args.venv, args.baseline, args.sha256, args.jobs, progress=progress
+                )
             print(f"Verified {count} paths against the approved baseline.")
         elif args.action == "manager-hash":
             print(digest(manifest(load(args.recipe))))
@@ -124,19 +137,27 @@ def main() -> None:
                 print(f"{selector:30} {'archive':18} {template.archive}")
         elif args.action in ("fetch", "sdk-lock"):
             manager = load(args.recipe).manager
-            (target,) = resolve_sdks(
-                manager,
-                [args.platform],
-                args.sdk_version,
-                args.sha256,
-                offline=args.from_dir is not None,
-            )
-            if args.action == "fetch":
-                path, sha = save_sdk(manager, target, args.out_dir, args.from_dir)
-                print(f"{sha}  {path}")
-            else:
-                locked = measure(target, manager.redirect_hosts, args.from_dir)
-                print(json.dumps(locked.lock(), indent=2, sort_keys=True))
+            with closing(Progress(default="plain")) as progress:
+                if args.from_dir is None:
+                    progress.update("Resolving upstream release")
+                (target,) = resolve_sdks(
+                    manager,
+                    [args.platform],
+                    args.sdk_version,
+                    args.sha256,
+                    offline=args.from_dir is not None,
+                )
+                if args.action == "fetch":
+                    path, sha = save_sdk(
+                        manager, target, args.out_dir, args.from_dir, progress
+                    )
+                    result = f"{sha}  {path}"
+                else:
+                    locked = measure(
+                        target, manager.redirect_hosts, args.from_dir, progress
+                    )
+                    result = json.dumps(locked.lock(), indent=2, sort_keys=True)
+            print(result)
         elif args.action == "build":
             path, sha = build(load(args.recipe), args.out_dir)
             print(f"{sha}  {path}")
