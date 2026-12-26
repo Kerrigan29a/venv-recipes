@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
-import subprocess
 import sys
 import tarfile
 import zipfile
@@ -19,7 +17,7 @@ from ._progress import Progress
 from ._runtime import Launcher
 from ._sdk_policy import Manager
 from ._selection import Selection
-from ._storage import observe_files, state_path
+from ._storage import state_path
 
 
 def arguments() -> argparse.Namespace:
@@ -146,7 +144,7 @@ class Commands:
                 return 0
             with self.progress(selection) as progress:
                 target = selection.launch_target(command, progress)
-            folder = selection.folder(target)
+            sdk = selection.folder(target)
         except (
             OSError,
             EOFError,
@@ -156,33 +154,6 @@ class Commands:
             zipfile.BadZipFile,
         ) as exc:
             raise SystemExit(f"{self.launcher.name}: {exc}") from exc
-        return self.launch(target.executables[command], root, folder)
-
-    def launch(self, executable: str, root: Path, folder: Path) -> int:
-        args = [str(folder / "bin" / executable), *sys.argv[1:]]
-        system = os.environ.get("VENV_RECIPES_USE_SYSTEM") == "1"
-        env = os.environ.copy() if system else self.launcher.environment(root)
-        if system:
-            self.launcher.note_system_use(root)
-        # SDK tools often invoke sibling commands by name, even when called
-        # through an absolute launcher path in an inactive virtual environment.
-        env["PATH"] = str(folder / "bin") + os.pathsep + env.get("PATH", os.defpath)
-        for key, value in self.launcher.always.items():
-            env[key] = value.replace("{install}", str(folder))
-        if not system:
-            plugin = self.launcher.plugin()
-            hook = getattr(plugin, "run", None)
-            if hook is not None:
-                result = hook(executable, args, env, root)
-                if result is not None:
-                    if type(result) is not int:
-                        raise TypeError("Plugin run must return an exit code or None")
-                    return result
-            watch = getattr(plugin, "watch_files", None)
-            if watch is not None:
-                result = observe_files(root, watch(executable, args, env), args, env)
-                if result is not None:
-                    return result
-        if os.name == "nt":
-            return subprocess.call(args, env=env)
-        os.execve(args[0], args, env)
+        return self.launcher.launch(
+            target.executables[command], sys.argv[1:], root=selection.root, sdk=sdk
+        )

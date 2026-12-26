@@ -9,19 +9,13 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
 from typing import ContextManager, Iterator
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from venv_recipes import Runtime
 from venv_recipes._runtime import Launcher
-from venv_recipes._storage import (
-    Usage,
-    display,
-    measure,
-    observe_files,
-    report_path,
-    state_path,
-)
+from venv_recipes._storage import Usage, display, measure, report_path, state_path
 
 
 def link_directory(link: Path, target: Path) -> None:
@@ -48,7 +42,7 @@ class StorageTests(unittest.TestCase):
         self.launcher = Launcher.from_settings(
             "venv-sample", json.dumps(runtime.settings()), False
         )
-        self.env = self.launcher.environment(self.root)
+        self.launcher.environment(self.root)
 
     def clean(self, *args: str) -> str:
         stream = io.StringIO()
@@ -148,14 +142,26 @@ class StorageTests(unittest.TestCase):
             self.assertFalse(scratch.exists())
             self.assertTrue(settings.is_dir())
 
+    def test_plugin_exit_zero_finishes_the_command_without_observation(self) -> None:
+        plugin = SimpleNamespace(run=Mock(return_value=0), watch_files=Mock())
+        with (
+            patch.dict(os.environ, VENV_RECIPES_USE_SYSTEM="0"),
+            patch.object(Launcher, "plugin", return_value=plugin),
+        ):
+            result = self.launcher.launch(
+                "demo", [], root=self.root, sdk=self.root / "sdk"
+            )
+        self.assertEqual(result, 0)
+        plugin.run.assert_called_once()
+        plugin.watch_files.assert_not_called()
+
     def test_report_changed_files_only_and_recheck_current_sizes(self) -> None:
         unchanged = self.work / "unchanged"
         unchanged.touch()
         observed = self.work / "user file"
         private = self.root / "data" / "inside"
         secret = "sensitive argument"
-        command = [
-            sys.executable,
+        arguments = [
             "-I",
             "-B",
             "-c",
@@ -166,9 +172,23 @@ class StorageTests(unittest.TestCase):
             str(private),
             secret,
         ]
-        with patch.object(sys, "prefix", str(self.prefix)):
-            result = observe_files(
-                self.root, [observed, unchanged, private], command, self.env
+
+        def delegate(
+            name: str, args: list[str], env: dict[str, str], root: Path
+        ) -> None:
+            args[0] = sys.executable
+
+        plugin = SimpleNamespace(
+            run=delegate, watch_files=lambda *_: [observed, unchanged, private]
+        )
+        with (
+            patch.object(sys, "prefix", str(self.prefix)),
+            patch.dict(os.environ, VENV_RECIPES_USE_SYSTEM="0"),
+            patch.object(Launcher, "plugin", return_value=plugin),
+            patch("os.execve", side_effect=AssertionError("Must record after exit")),
+        ):
+            result = self.launcher.launch(
+                "demo", arguments, root=self.root, sdk=self.root / "sdk"
             )
         self.assertEqual(result, 12)
         (record,) = self.root.glob("observed-*.json")

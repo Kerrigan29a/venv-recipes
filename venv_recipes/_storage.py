@@ -6,7 +6,6 @@ import hashlib
 import json
 import os
 import stat
-import subprocess
 import sys
 import tempfile
 from collections.abc import Generator, Iterable
@@ -208,12 +207,11 @@ def _stamp(path: Path) -> tuple[int, ...] | None:
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
-def observe_files(
-    root: Path, candidates: Iterable[Path], args: list[str], env: dict[str, str]
-) -> int | None:
-    """Supervise only commands with known external file outputs."""
+def file_stamps(
+    candidates: Iterable[Path], *, prefix: Path
+) -> dict[Path, tuple[int, ...] | None]:
+    """Include missing outputs as None. Omit private or unobservable paths."""
     before: dict[Path, tuple[int, ...] | None] = {}
-    prefix = Path(sys.prefix).resolve()
     for candidate in candidates:
         path = Path(os.path.abspath(candidate))
         if path.is_relative_to(prefix):
@@ -222,23 +220,21 @@ def observe_files(
             before[path] = _stamp(path)
         except (OSError, ValueError):
             print(f"Cannot observe  {display(path)}", file=sys.stderr)
-    if not before:
-        return None
-    try:
-        return subprocess.call(args, env=env)
-    finally:
-        for path, previous in before.items():
-            try:
-                stamp = _stamp(path)
-                if stamp is None or stamp == previous:
-                    continue
-                with tempfile.NamedTemporaryFile(
-                    dir=root, mode="w", delete=False
-                ) as out:
-                    json.dump(str(path), out)
-                os.replace(out.name, _record(root, path))
-            except (OSError, ValueError):
-                print(f"Cannot record  {display(path)}", file=sys.stderr)
+    return before
+
+
+def record_changes(root: Path, before: dict[Path, tuple[int, ...] | None]) -> None:
+    """Remember changed paths for review, even if the command failed."""
+    for path, previous in before.items():
+        try:
+            stamp = _stamp(path)
+            if stamp is None or stamp == previous:
+                continue
+            with tempfile.NamedTemporaryFile(dir=root, mode="w", delete=False) as out:
+                json.dump(str(path), out)
+            os.replace(out.name, _record(root, path))
+        except (OSError, ValueError):
+            print(f"Cannot record  {display(path)}", file=sys.stderr)
 
 
 def report_files(root: Path) -> None:

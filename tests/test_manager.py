@@ -377,7 +377,7 @@ class ManagerTests(unittest.TestCase):
                 "resolve",
                 return_value=Release("1.2.3", False, {"demo.tar.gz": self.sha}),
             ),
-            patch.object(Commands, "launch", return_value=17) as execute,
+            patch.object(Launcher, "launch", return_value=17) as execute,
             patch("urllib.request.build_opener") as network,
             redirect_stdout(io.StringIO()) as stdout,
         ):
@@ -395,8 +395,11 @@ class ManagerTests(unittest.TestCase):
             ):
                 self.assertEqual(self.installer.run(), 0)
             folder = self.selection.folder(self.target)
-            self.assertEqual(self.installer.run("tool"), 17)
-            execute.assert_called_once_with("tool", self.state, folder)
+            with patch("sys.argv", ["tool", "one argument"]):
+                self.assertEqual(self.installer.run("tool"), 17)
+            execute.assert_called_once_with(
+                "tool", ["one argument"], root=self.state, sdk=folder
+            )
             (folder / "lib/runtime").unlink()
             with (
                 patch.dict(os.environ, VENV_RECIPES_VERIFY_SDK="1"),
@@ -423,7 +426,7 @@ class ManagerTests(unittest.TestCase):
             patch.dict(os.environ, PATH="/other"),
             self.assertRaises(SystemExit),
         ):
-            self.installer.launch("tool", self.state, folder)
+            self.launcher.launch("tool", [], root=self.state, sdk=folder)
         self.assertEqual(execute.call_args.args[0], str(folder / "bin/tool"))
         self.assertEqual(execute.call_args.args[2]["PATH"], f"{folder}/bin:/other")
 

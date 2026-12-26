@@ -186,11 +186,9 @@ class RuntimeTests(unittest.TestCase):
         exe.chmod(0o755)
         command = (
             "from pathlib import Path; from venv_recipes._runtime import Launcher; "
-            "from venv_recipes._commands import Commands; "
-            "from venv_recipes import GitHubReleases, Manager, SDKTemplate; "
-            "policy = Manager(GitHubReleases('example/demo'), {'linux_x86_64': SDKTemplate('demo.zip', 'demo', ('demo',))}); "
+            "import sys; "
             f"launcher = Launcher.from_settings('venv-demo', {json.dumps(POLICY.settings())!r}, False); "
-            f"Commands(launcher, policy).launch('demo', Path({str(self.root)!r}), Path({str(exe.parent.parent)!r}))"
+            f"sys.exit(launcher.launch('demo', sys.argv[1:], root=Path({str(self.root)!r}), sdk=Path({str(exe.parent.parent)!r})))"
         )
         for optout in ("0", "1"):
             result = subprocess.run(

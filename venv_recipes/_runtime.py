@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import shutil
+import subprocess
 import sys
 from contextlib import nullcontext
 from dataclasses import dataclass
@@ -15,9 +16,11 @@ from types import ModuleType
 
 from ._storage import (
     display,
+    file_stamps,
     install_lock,
     make_writable,
     preview_private_cleanup,
+    record_changes,
     report_files,
     report_path,
     state_path,
@@ -100,6 +103,43 @@ class Launcher:
             (root / "system-used").touch(mode=0o600, exist_ok=False)
         except FileExistsError:
             pass
+
+    def launch(
+        self, executable: str, arguments: list[str], *, root: Path, sdk: Path
+    ) -> int:
+        """Run the verified command once, delegating to a recipe hook when present."""
+        args = [str(sdk / "bin" / executable), *arguments]
+        system = os.environ.get("VENV_RECIPES_USE_SYSTEM") == "1"
+        env = os.environ.copy() if system else self.environment(root)
+        if system:
+            self.note_system_use(root)
+        # SDK tools often invoke sibling commands by name, even in an inactive venv.
+        env["PATH"] = str(sdk / "bin") + os.pathsep + env.get("PATH", os.defpath)
+        for key, value in self.always.items():
+            env[key] = value.replace("{install}", str(sdk))
+
+        plugin = None if system else self.plugin()
+        run = getattr(plugin, "run", None)
+        if run is not None:
+            result = run(executable, args, env, root)
+            if result is not None:
+                if type(result) is not int:
+                    raise TypeError("Plugin run must return an exit code or None")
+                return result
+
+        watch = getattr(plugin, "watch_files", None)
+        before = {}
+        if watch is not None:
+            candidates = watch(executable, args, env)
+            before = file_stamps(candidates, prefix=Path(sys.prefix).resolve())
+        # POSIX can replace this process only when no post-run work remains.
+        if os.name != "nt" and not before:
+            os.execve(args[0], args, env)
+        try:
+            return subprocess.call(args, env=env)
+        finally:
+            if before:
+                record_changes(root, before)
 
     def clean(self, argv: list[str] | None = None) -> None:
         plugin = self.plugin()
