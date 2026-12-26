@@ -111,10 +111,13 @@ class InstalledManagerTests(unittest.TestCase):
         for variable in ("VIRTUAL_ENV", "PYTHONPATH", "PYTHONHOME"):
             env.pop(variable, None)
 
-        def run(*args: str | Path, ok: bool = True) -> str:
-            result = subprocess.run(
+        def invoke(*args: str | Path) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
                 args, cwd=root, env=env, capture_output=True, text=True, timeout=90
             )
+
+        def run(*args: str | Path, ok: bool = True) -> str:
+            result = invoke(*args)
             if ok:
                 self.assertEqual(result.returncode, 0, result.stderr)
                 return result.stdout.strip()
@@ -205,7 +208,10 @@ class InstalledManagerTests(unittest.TestCase):
         # Two separate processes exercise the installed Python 3.9 code too.
         fixture = Path(__file__).with_name("transfer_fixture.py").resolve()
         script = (python, "-I", "-B", fixture, package.name, archive, lock)
-        self.assertEqual(run(*script, "interrupt"), "Interrupted")
+        interrupted = invoke(*script, "interrupt")
+        self.assertEqual(interrupted.returncode, 130, interrupted.stderr)
+        self.assertEqual(interrupted.stdout, "")
+        self.assertEqual(interrupted.stderr, "")
         part = folder / "cache/downloads" / (sha + ".part")
         data = archive.read_bytes()
         self.assertEqual(part.read_bytes(), data[: len(data) // 2])

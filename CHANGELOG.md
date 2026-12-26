@@ -20,6 +20,9 @@ their own upstream versions.
 
 ### Fixed
 
+- Pressing Ctrl+C in a manager or the generator exits with status 130
+  without a Python traceback. Repeat an interrupted manager download to
+  reuse the partial archive when the server supports resuming it.
 - Cleanup now shares the installation lock, even while the first install
   is still creating its private directory.
 - `list` reports a missing archive digest in the release metadata. A separate

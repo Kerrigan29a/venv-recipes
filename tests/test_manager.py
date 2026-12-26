@@ -384,6 +384,19 @@ class ManagerTests(unittest.TestCase):
             self.assertIn("0 B selected", output.getvalue())
         self.assertFalse(self.state.exists())
 
+    def test_interrupted_first_launch_does_not_run_the_tool(self) -> None:
+        with (
+            patch("sys.prefix", str(self.prefix)),
+            patch.object(Manager, "host", return_value=TAG),
+            patch.object(GitHubReleases, "resolve", side_effect=KeyboardInterrupt),
+            patch.object(Launcher, "launch") as launch,
+            self.assertRaises(SystemExit) as stopped,
+        ):
+            self.installer.run("tool")
+        self.assertEqual(stopped.exception.code, 130)
+        launch.assert_not_called()
+        self.assertIsNone(self.selection.active())
+
     def test_venv_info_check_and_strict_execution(self) -> None:
         with (
             patch("sys.prefix", str(self.prefix)),

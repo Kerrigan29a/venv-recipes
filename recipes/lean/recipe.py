@@ -22,7 +22,7 @@ def lean(platform: str) -> SDKTemplate:
 
 recipe = Package(
     name="venv-lean4",
-    version="0.4.0",
+    version="0.4.1",
     manager=Manager(
         source=GitHubReleases("leanprover/lean4"),
         redirect_hosts=("release-assets.githubusercontent.com",),

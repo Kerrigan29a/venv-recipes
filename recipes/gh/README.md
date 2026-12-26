@@ -9,7 +9,7 @@ Use Python 3.9 or later. The version in the install command identifies the manag
 ```bash
 uv venv .venv
 source .venv/bin/activate
-uv pip install --only-binary=:all: venv-gh==0.4.0
+uv pip install --only-binary=:all: venv-gh==0.4.1
 gh --version
 ```
 
@@ -34,7 +34,7 @@ To choose a specific release from the start, run `venv-gh use 2.108.0` after ins
 
 If `Check SHA-256` or `Check files` fails, the manager stops before running the tool.
 
-On an interactive terminal, `ansi-footer` shows progress on standard error. Redirecting standard error disables the display.
+On an interactive terminal, `ansi-footer` shows progress on standard error. Redirecting standard error disables the display. Press Ctrl+C during a download to stop with exit status 130. The previous selection stays active. Repeat the command to resume when the server supports it.
 
 ## Use the version manager
 
@@ -124,7 +124,7 @@ Full cleanup erases local inventories. Uninstalling the wheel alone leaves priva
 To verify the Python wheel before installation, use a trusted copy of [Venv Recipes](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/security.md#verify-a-manager) from the matching release commit, its README and an independently approved manifest digest.
 
 ```sh
-venv-recipes verify-manager venv_gh-0.4.0-py3-none-any.whl --manifest-sha256 afce2fe4cb8a6d984b59d5e7e45db2d2a290e334f558b7d4d570d8f22aede6c8 --readme recipes/gh/README.md
+venv-recipes verify-manager venv_gh-0.4.1-py3-none-any.whl --manifest-sha256 2cb8d12eb36a3482e36c302d363197dfa97cbf865d875c6a8c30354bae4783d6 --readme recipes/gh/README.md
 ```
 
 ## TestPyPI preview
@@ -135,6 +135,6 @@ Check that this version is available on [TestPyPI](https://test.pypi.org/project
 uv venv .venv
 source .venv/bin/activate
 uv --no-config pip install --only-binary=:all: ansi-footer==0.8.0
-uv --no-config pip install --default-index https://test.pypi.org/simple/ --only-binary=:all: --no-deps venv-gh==0.4.0
+uv --no-config pip install --default-index https://test.pypi.org/simple/ --only-binary=:all: --no-deps venv-gh==0.4.1
 gh --version
 ```

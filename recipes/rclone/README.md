@@ -9,7 +9,7 @@ Use Python 3.9 or later. The version in the install command identifies the manag
 ```bash
 uv venv .venv
 source .venv/bin/activate
-uv pip install --only-binary=:all: venv-rclone==0.4.0
+uv pip install --only-binary=:all: venv-rclone==0.4.1
 rclone version
 ```
 
@@ -34,7 +34,7 @@ To choose a specific release from the start, run `venv-rclone use 1.76.1` after 
 
 If `Check SHA-256` or `Check files` fails, the manager stops before running the tool.
 
-On an interactive terminal, `ansi-footer` shows progress on standard error. Redirecting standard error disables the display.
+On an interactive terminal, `ansi-footer` shows progress on standard error. Redirecting standard error disables the display. Press Ctrl+C during a download to stop with exit status 130. The previous selection stays active. Repeat the command to resume when the server supports it.
 
 ## Use the version manager
 
@@ -128,7 +128,7 @@ Full cleanup erases local inventories. Uninstalling the wheel alone leaves priva
 To verify the Python wheel before installation, use a trusted copy of [Venv Recipes](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/security.md#verify-a-manager) from the matching release commit, its README and an independently approved manifest digest.
 
 ```sh
-venv-recipes verify-manager venv_rclone-0.4.0-py3-none-any.whl --manifest-sha256 a54abd269e6c75bebce8263fa0c1d0cdf08793e5a2151679b883a4806dca2e47 --readme recipes/rclone/README.md
+venv-recipes verify-manager venv_rclone-0.4.1-py3-none-any.whl --manifest-sha256 9dced679a084ff7cb72b7cb102c005ab6680dbbf7fd14b0f5c762e1adbc7a7ee --readme recipes/rclone/README.md
 ```
 
 ## TestPyPI preview
@@ -139,6 +139,6 @@ Check that this version is available on [TestPyPI](https://test.pypi.org/project
 uv venv .venv
 source .venv/bin/activate
 uv --no-config pip install --only-binary=:all: ansi-footer==0.8.0
-uv --no-config pip install --default-index https://test.pypi.org/simple/ --only-binary=:all: --no-deps venv-rclone==0.4.0
+uv --no-config pip install --default-index https://test.pypi.org/simple/ --only-binary=:all: --no-deps venv-rclone==0.4.1
 rclone version
 ```

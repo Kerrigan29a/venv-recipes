@@ -2,13 +2,13 @@ import argparse
 import json
 import tarfile
 import zipfile
-from contextlib import closing
 from http.client import HTTPException
 from pathlib import Path
 
 from . import BinaryTemplate
 from ._parallel import workers
 from ._progress import Progress
+from ._runtime import exit_on_interrupt
 from .integrity import audit as audit_environment
 from .integrity import snapshot
 from .loader import load
@@ -110,7 +110,7 @@ def _parser() -> argparse.ArgumentParser:
 def _archive_command(args: argparse.Namespace) -> str:
     """Resolve the same input for fetch and sdk-lock before saving or measuring it."""
     manager = load(args.recipe).manager
-    with closing(Progress(default="plain")) as progress:
+    with Progress(default="plain") as progress:
         if args.from_dir is None:
             progress.update("Resolving upstream release")
         (target,) = resolve_sdks(
@@ -127,12 +127,13 @@ def _archive_command(args: argparse.Namespace) -> str:
         return json.dumps(locked.lock(), indent=2, sort_keys=True)
 
 
+@exit_on_interrupt()
 def main() -> None:
     parser = _parser()
     args = parser.parse_args()
     try:
         if args.action == "snapshot":
-            with closing(Progress(default="plain")) as progress:
+            with Progress(default="plain") as progress:
                 pin = snapshot(
                     args.venv,
                     args.output,
@@ -142,7 +143,7 @@ def main() -> None:
                 )
             print(pin)
         elif args.action == "audit":
-            with closing(Progress(default="plain")) as progress:
+            with Progress(default="plain") as progress:
                 count = audit_environment(
                     args.venv, args.baseline, args.sha256, args.jobs, progress=progress
                 )

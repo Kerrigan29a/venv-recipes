@@ -42,14 +42,10 @@ def main() -> None:
     with patch("urllib.request.OpenerDirector.open", side_effect=serve) as network:
         with patch("time.sleep", side_effect=[None, KeyboardInterrupt]):
             try:
-                status = command.load()()
-            except KeyboardInterrupt:
-                if mode != "interrupt":
-                    raise
-                print("Interrupted")
-            else:
-                assert status == 0 and mode == "resume"
-        assert network.call_count == (2 if mode == "interrupt" else 1)
+                # Match a console script. The manager owns the interrupt policy.
+                sys.exit(command.load()())
+            finally:
+                assert network.call_count == (2 if mode == "interrupt" else 1)
 
 
 if __name__ == "__main__":

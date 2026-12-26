@@ -8,7 +8,8 @@ import os
 import shutil
 import subprocess
 import sys
-from contextlib import nullcontext
+from collections.abc import Generator
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
@@ -25,6 +26,15 @@ from ._storage import (
     report_path,
     state_path,
 )
+
+
+@contextmanager
+def exit_on_interrupt() -> Generator[None, None, None]:
+    """Translate Ctrl+C only after progress, partial downloads and locks unwind."""
+    try:
+        yield
+    except KeyboardInterrupt:
+        raise SystemExit(130) from None
 
 
 def _cleanup_parser(
@@ -141,6 +151,7 @@ class Launcher:
             if before:
                 record_changes(root, before)
 
+    @exit_on_interrupt()
     def clean(self, argv: list[str] | None = None) -> None:
         plugin = self.plugin()
         clean_project = getattr(plugin, "clean_project", None)
