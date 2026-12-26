@@ -111,17 +111,21 @@ The independent generator has no display dependency. Its `fetch`, `sdk-lock`, `s
 
 Each package declares a [Runtime](../venv_recipes/policy.py). Use `runtime=Runtime()` for the default [private storage and cleanup](storage.md) policy.
 
+Apply the [design principles](../README.md#design-principles) on each supported OS. Check where the tool writes on first use and during a typical task. Redirect every configurable storage path the default launcher misses. Respect explicit output paths and document any remaining external effects in the package README.
+
 | Argument | Behavior |
 |---|---|
 | `directories` | Map environment variables to private directories to create. |
 | `files` | Map variables to private files. Only their parent directories are created. |
-| `variables` | Set literal values during isolated execution, for example to disable an update check. |
+| `variables` | Set literal values, for example to disable an update check. System mode skips these settings. |
 | `always` | Set variables even in system mode. The literal token `{install}` expands to the selected tool's root containing `bin/`. |
 | `cleanup_notice` | Show manual checks and possible external effects during each cleanup. |
 | `writable_directories` | Set to `True` for tools that leave read-only directories. The cleaner makes directories writable within the selected private tree before removal. |
 | `plugin` | Use `read_plugin(__file__)` to include an adjacent, reviewed Python module. |
 
 Use upper-case environment names once each. Private paths are relative to the distribution's state directory. Use forward slashes and avoid empty components, `.` and `..`. The default cleaner removes `cache/` and `tmp/` on request. Put persistent data in other subdirectories.
+
+Use `cleanup_notice` when a manual check is enough. Add a project cleanup hook only when the recipe can reliably identify disposable files. If ownership is uncertain, report the path and size when known and leave the file in place.
 
 ## Optional plugin
 

@@ -4,6 +4,23 @@ Write code, comments, CLI messages, documentation and research notes in English.
 
 Keep all tool-specific code, documentation and tests in `recipes/<project>/`. The shared engine and release planner work without a catalog. Use synthetic tools for engine tests. The [catalog test loader](../tests/test_catalog.py) includes each recipe's `test_*.py` modules in the normal test command. Test doubles can exercise hooks without downloading a release.
 
+## Where to change a rule
+
+Start with the [generator CLI](../venv_recipes/__main__.py) for `venv-recipes` commands and the [installed CLI](../venv_recipes/_commands.py) for a manager or native command. The wheel builder lists the files copied into each manager in `_RUNTIME_FILES`.
+
+| Question | Start here | Check the result |
+|---|---|---|
+| What goes into a wheel and how can I reproduce it? | [manager.py](../venv_recipes/manager.py) builds and verifies the same bytes. | [Wheel tests](../tests/test_wheels.py) |
+| Which recipes need a release? | [release.py](../scripts/release.py) selects candidates and compares rebuilt wheels with approved hashes. | [Release tests](../tests/test_release.py) |
+| Can this host run a managed target? | [_platforms.py](../venv_recipes/_platforms.py) matches the OS and CPU and checks runtime requirements. | [Platform tests](../tests/test_platforms.py) |
+| Which archive and digest belong to a release? | [_releases.py](../venv_recipes/_releases.py) reads upstream evidence. [_sdk_policy.py](../venv_recipes/_sdk_policy.py) chooses a target and checks locks against the recipe. | [Provider tests](../tests/test_providers.py) |
+| When can a version become active? | [_selection.py](../venv_recipes/_selection.py) handles first launch and explicit selection. Both verify the entire SDK before switching. | [Selection tests](../tests/test_manager.py) |
+| Can we resume a transfer? | [_transfer.py](../venv_recipes/_transfer.py) handles HTTP retries. [_download.py](../venv_recipes/_download.py) owns the partial file and staged installation. | [Transfer tests](../tests/test_transfer.py) and [installed wheels](../tests/test_portability.py) |
+| How do archive members become an SDK? | [_binary.py](../venv_recipes/_binary.py) selects files for single commands. [_sdk_tree.py](../venv_recipes/_sdk_tree.py) checks paths, resolves links and computes the tree fingerprint. | [Command tests](../tests/test_binary.py) and [archive tests](../tests/test_sdk.py) |
+| Which files get verified? | [_download.py](../venv_recipes/_download.py) writes and reads SDK receipts to check one command or the whole SDK. [integrity.py](../venv_recipes/integrity.py) audits the entire environment against an external inventory. | [SDK tests](../tests/test_manager.py) and [audit tests](../tests/test_integrity.py) |
+| What gets recorded or deleted? | [_runtime.py](../venv_recipes/_runtime.py) runs the tool, calls hooks and applies cleanup. [_storage.py](../venv_recipes/_storage.py) measures files and plans private cleanup. | [Storage tests](../tests/test_storage.py) and [runtime tests](../tests/test_runtime.py) |
+| What progress should the user see? | [_progress.py](../venv_recipes/_progress.py) tracks phases and verified results. [_terminal.py](../venv_recipes/_terminal.py) renders them with ansi-footer. | [Progress tests](../tests/test_progress.py) and [terminal tests](../tests/test_terminal.py) |
+
 Use an isolated environment. The `dev` dependency group pins Ruff, ty, mypy and the public `ansi-footer` release used by the terminal tests. The generator itself has no runtime dependency on the renderer. Use `uv lock --check` to validate the lock file before running them. The `zstd` extra enables Zstandard archive tests on Python 3.11–3.13. On Python 3.14 and later this extra installs nothing.
 
 ```bash
