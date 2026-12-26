@@ -4,6 +4,11 @@ This directory holds dated research, decisions and experimental results. For cur
 
 | Note | Scope |
 |---|---|
+| [Manager interface review](manager-interface.md) | First use, command choices, offline operation, integrity, storage and cleanup safety |
+| [ansi-footer 0.8.0rc1](ansi-footer-0.8.0rc1.md) | Native file ETA, measured errors and release wheel verification |
+| [ansi-footer 0.7.0rc1](ansi-footer-0.7.0rc1.md) | Explicit task starts, native pending markers and application-supplied estimates |
+| [ansi-footer 59ed261 and dbdd1ec](ansi-footer-59ed261.md) | Reproducible wheels, real gh and Lean runs, file estimates and transfer rates |
+| [Public ansi-footer 0.5.0](ansi-footer-0.5.0.md) | Published wheel identity, automatic refresh, terminal ownership and the manager display |
 | [Terminal progress](terminal-progress.md) | Three layouts, the ansi-footer examples and the effect of retries on percentages and time estimates |
 | [Complexity after the switch to managers](complexity-0.2.md) | Repeated verification, command ownership, package inputs and release recovery in 0.2.0 |
 | [First complexity review](complexity.md) | Measured coupling before the move to manager-only releases and the outcome of the review |
