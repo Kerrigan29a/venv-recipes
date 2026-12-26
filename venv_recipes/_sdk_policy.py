@@ -1,19 +1,51 @@
-"""Version-independent SDK policy shared by the generator and installed manager."""
+"""Map a release and host to an SDK, and validate locks against that policy."""
 
 from __future__ import annotations
 
 import json
-import os
 import re
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from ._binary import BinaryLayout, LicenseSection
-from ._download import Target, host_key, private, select_host
-from ._releases import GitHubReleases, JSONReleases, Release, exact_version, sha256
+from ._platforms import host_key, select_host
+from ._releases import (
+    GitHubReleases,
+    JSONReleases,
+    Release,
+    exact_version,
+    is_asset_name,
+    sha256,
+)
 from ._sdk_tree import bounded
+from ._storage import private
 from .archives import TAR_SUFFIXES
+
+
+@dataclass(frozen=True)
+class Target:
+    tag: str
+    url: str
+    sha256: str
+    root: str
+    executables: dict[str, str]
+    version: str
+    receipt_sha256: str | None = None
+    layout: BinaryLayout | None = None
+
+    def lock(self) -> dict[str, str]:
+        """Only fully measured installations can be exported or reused."""
+        if self.receipt_sha256 is None:
+            raise ValueError("Missing SDK receipt digest")
+        return {
+            "format": "venv-recipes-sdk-1",
+            "version": self.version,
+            "platform": self.tag,
+            "url": self.url,
+            "sha256": self.sha256,
+            "receipt_sha256": self.receipt_sha256,
+        }
 
 
 @dataclass(frozen=True)
@@ -30,9 +62,7 @@ class SDKTemplate:
             if (
                 not isinstance(pattern, str)
                 or pattern.count("{version}") > 1
-                or not re.fullmatch(
-                    r"[a-zA-Z0-9][a-zA-Z0-9._+-]*", pattern.replace("{version}", "1")
-                )
+                or not is_asset_name(pattern.replace("{version}", "1"))
             ):
                 raise ValueError("Invalid SDK template")
         if not self.archive.endswith((*TAR_SUFFIXES, ".zip")):
@@ -60,14 +90,8 @@ class SDKTemplate:
 
     def commands_for(self, version: str) -> tuple[str, ...]:
         def series(value: str) -> tuple[int, ...]:
-            return tuple(
-                map(
-                    int,
-                    re.split(r"[-a-zA-Z]", exact_version(value), maxsplit=1)[0].split(
-                        "."
-                    ),
-                )
-            )
+            numeric = re.split(r"[-a-zA-Z]", exact_version(value), maxsplit=1)[0]
+            return tuple(map(int, numeric.split(".")))
 
         return tuple(
             name
@@ -96,7 +120,7 @@ class BinaryTemplate:
     license_section: LicenseSection | None = None
 
     def __post_init__(self) -> None:
-        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._+-]*", _pattern(self.archive)):
+        if not is_asset_name(_pattern(self.archive)):
             raise ValueError("Invalid binary template")
         if not self.archive.endswith((*TAR_SUFFIXES, ".zip")):
             raise ValueError("Unsupported command archive format")
@@ -167,42 +191,8 @@ class Manager:
     def __post_init__(self) -> None:
         if not isinstance(self.source, (GitHubReleases, JSONReleases)):
             raise ValueError("Unsupported release provider")
-        if not isinstance(self.targets, Mapping) or not self.targets:
-            raise ValueError("Expected SDK templates by platform")
-        hosts = set()
-        for tag, sdk in self.targets.items():
-            if not isinstance(tag, str) or not isinstance(
-                sdk, (SDKTemplate, BinaryTemplate)
-            ):
-                raise ValueError("Expected a platform tag and SDK template")
-            if isinstance(sdk, BinaryTemplate) and tag.startswith(
-                "win"
-            ) != sdk.binary.endswith(".exe"):
-                raise ValueError("Incorrect executable suffix for platform")
-            host = host_key(tag)
-            if host in hosts:
-                raise ValueError(f"Ambiguous SDK selection for {host}")
-            hosts.add(host)
-        if not isinstance(self.minimum_glibc, dict) or any(
-            tag not in self.targets
-            or not host_key(tag).startswith("linux-")
-            or not isinstance(version, str)
-            or not re.fullmatch(r"[0-9]{1,3}\.[0-9]{1,3}", version)
-            for tag, version in self.minimum_glibc.items()
-        ):
-            raise ValueError(
-                "Expected a minimum glibc version for a managed Linux host"
-            )
-        if not isinstance(self.archives, Mapping):
-            raise ValueError("Expected additional archive templates")
-        for selector, spec in self.archives.items():
-            if (
-                not isinstance(selector, str)
-                or not re.fullmatch(r"[a-z0-9]+(?:[-_][a-z0-9]+)*", selector)
-                or selector in self.targets
-                or not isinstance(spec, (SDKTemplate, BinaryTemplate))
-            ):
-                raise ValueError("Invalid additional archive selector")
+        self._check_managed_targets()
+        self._check_extra_archives()
         if not isinstance(self.redirect_hosts, tuple):
             raise ValueError("Expected a tuple of allowed redirect hosts")
         for host in self.redirect_hosts:
@@ -217,6 +207,47 @@ class Manager:
             exact_version(version)
             exact_version(label)
 
+    def _check_managed_targets(self) -> None:
+        """Each native host must have at most one automatically selectable target."""
+        if not isinstance(self.targets, Mapping) or not self.targets:
+            raise ValueError("Expected SDK templates by platform")
+        hosts = set()
+        for tag, sdk in self.targets.items():
+            if not isinstance(tag, str) or not isinstance(
+                sdk, (SDKTemplate, BinaryTemplate)
+            ):
+                raise ValueError("Expected a platform tag and SDK template")
+            if isinstance(sdk, BinaryTemplate):
+                if tag.startswith("win") != sdk.binary.endswith(".exe"):
+                    raise ValueError("Incorrect executable suffix for platform")
+            host = host_key(tag)
+            if host in hosts:
+                raise ValueError(f"Ambiguous SDK selection for {host}")
+            hosts.add(host)
+        if not isinstance(self.minimum_glibc, dict) or any(
+            tag not in self.targets
+            or not host_key(tag).startswith("linux-")
+            or not isinstance(version, str)
+            or not re.fullmatch(r"[0-9]{1,3}\.[0-9]{1,3}", version)
+            for tag, version in self.minimum_glibc.items()
+        ):
+            raise ValueError(
+                "Expected a minimum glibc version for a managed Linux host"
+            )
+
+    def _check_extra_archives(self) -> None:
+        """Fetch-only selectors share the namespace but never participate in host selection."""
+        if not isinstance(self.archives, Mapping):
+            raise ValueError("Expected additional archive templates")
+        for selector, spec in self.archives.items():
+            if (
+                not isinstance(selector, str)
+                or not re.fullmatch(r"[a-z0-9]+(?:[-_][a-z0-9]+)*", selector)
+                or selector in self.targets
+                or not isinstance(spec, (SDKTemplate, BinaryTemplate))
+            ):
+                raise ValueError("Invalid additional archive selector")
+
     def template(self, tag: str) -> SDKTemplate | BinaryTemplate:
         return self.targets[tag] if tag in self.targets else self.archives[tag]
 
@@ -224,21 +255,7 @@ class Manager:
         return self.template(tag).filename(self.asset_versions.get(version, version))
 
     def host(self) -> str:
-        tag = select_host({host_key(tag): tag for tag in self.targets})
-        # The platform identifier is also part of existing locks. Only the
-        # producer's runtime requirements determine whether libc matters.
-        minimum = self.minimum_glibc.get(tag)
-        if minimum:
-            try:
-                current = os.confstr("CS_GNU_LIBC_VERSION")
-            except (AttributeError, OSError, ValueError):
-                current = None
-            match = re.fullmatch(r"glibc ([0-9]+)\.([0-9]+)", current or "")
-            if not match or tuple(map(int, match.groups())) < tuple(
-                map(int, minimum.split("."))
-            ):
-                raise ValueError(f"Requires glibc {minimum} or newer")
-        return tag
+        return select_host(self.targets, self.minimum_glibc)
 
     def settings(self) -> dict[str, object]:
         """Only managed hosts reach the installed launcher and its manifest."""

@@ -16,6 +16,12 @@ from pathlib import Path
 from ._progress import size
 
 
+def private(path: Path) -> Path:
+    if path.resolve() != path or path.is_symlink():
+        raise ValueError(f"Refusing a redirected SDK path: {path}")
+    return path
+
+
 def display(path: Path) -> str:
     """Keep control characters in a filename from changing the report."""
     name = str(path)

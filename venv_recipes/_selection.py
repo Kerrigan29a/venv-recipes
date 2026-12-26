@@ -8,11 +8,12 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from ._download import Target, check_installation, install, install_lock, private
-from ._manager import Manager
+from ._download import check_installation, install, install_lock
 from ._progress import Progress
 from ._releases import exact_version, sha256
+from ._sdk_policy import Manager, Target
 from ._sdk_tree import bounded
+from ._storage import private
 
 
 @dataclass(frozen=True)

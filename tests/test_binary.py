@@ -4,11 +4,10 @@ import io
 import json
 import unittest
 from dataclasses import replace
-from unittest.mock import patch
 
 from venv_recipes import BinaryTemplate, GitHubReleases, LicenseSection, Manager
 from venv_recipes._binary import license_excerpt, selected_entries
-from venv_recipes._download import Inventory, select_host
+from venv_recipes._download import Inventory
 from venv_recipes._sdk_tree import MIB, Entry, write_tree
 from venv_recipes.wheel import digest
 
@@ -110,22 +109,6 @@ class CommandManagerTests(unittest.TestCase):
             replace(TEMPLATE, archive="demo.exe")
         with self.assertRaises(ValueError):
             replace(TEMPLATE, license_file=TEMPLATE.binary)
-
-    def test_processor_aliases_prefer_a_direct_match(self) -> None:
-        with (
-            patch("platform.system", return_value="Linux"),
-            patch("platform.machine", return_value="armv7l"),
-        ):
-            hosts = {"linux-armv6l": "linux_armv6l"}
-            self.assertEqual(select_host(hosts), "linux_armv6l")
-            self.assertEqual(
-                select_host({**hosts, "linux-armv7l": "linux_armv7l"}), "linux_armv7l"
-            )
-        with (
-            patch("platform.system", return_value="Windows"),
-            patch("platform.machine", return_value="x86"),
-        ):
-            self.assertEqual(select_host({"windows-i686": "win32"}), "win32")
 
     def test_license_section_rejects_ambiguous_or_empty_text(self) -> None:
         section = LicenseSection("License", "Credits")

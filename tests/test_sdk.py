@@ -11,7 +11,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from venv_recipes import BinaryTemplate, GitHubReleases, Manager, SDKTemplate
-from venv_recipes._download import Target, check_installation, install
+from venv_recipes._download import check_installation, install
+from venv_recipes._sdk_policy import Target
 from venv_recipes.archives import zstd_module
 from venv_recipes.manager import measure
 from venv_recipes.wheel import digest

@@ -10,9 +10,10 @@ from dataclasses import replace
 from pathlib import Path
 
 from . import Manager, Package, Runtime, filename, require
-from ._download import Target, inventory_receipt, receive
+from ._download import inventory_receipt, receive
 from ._progress import Progress
 from ._releases import exact_version, sha256
+from ._sdk_policy import Target
 from ._sdk_tree import MIB, bounded
 from .wheel import MAX_WHEEL, digest, pack, wheel_name
 
@@ -28,10 +29,11 @@ _RUNTIME_FILES = (
     "_progress.py",
     "_terminal.py",
     "_releases.py",
-    "_manager.py",
+    "_sdk_policy.py",
     "_selection.py",
     "_commands.py",
     "_parallel.py",
+    "_platforms.py",
     "_binary.py",
 )
 
@@ -127,7 +129,7 @@ def _entry_points(
     )
     source = (
         "from ._commands import Commands\n"
-        "from ._manager import Manager\n"
+        "from ._sdk_policy import Manager\n"
         "from ._runtime import Launcher\n\n"
         f"_launcher = Launcher.from_settings({package.name!r}, "
         f"{settings!r}, {package.runtime.plugin is not None})\n"

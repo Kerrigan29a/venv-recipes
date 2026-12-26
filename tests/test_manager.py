@@ -22,16 +22,14 @@ from venv_recipes import GitHubReleases, Manager, Runtime, SDKTemplate
 from venv_recipes._commands import Commands
 from venv_recipes._download import (
     RECEIPT,
-    Target,
     check_installation,
-    host_key,
     install,
     install_lock,
-    select_host,
 )
 from venv_recipes._progress import Progress
 from venv_recipes._releases import Release
 from venv_recipes._runtime import Launcher
+from venv_recipes._sdk_policy import Target
 from venv_recipes._selection import Selection
 from venv_recipes._transfer import Redirects
 from venv_recipes.manager import (
@@ -429,7 +427,7 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(execute.call_args.args[0], str(folder / "bin/tool"))
         self.assertEqual(execute.call_args.args[2]["PATH"], f"{folder}/bin:/other")
 
-    def test_host_selection_and_windows_zip(self) -> None:
+    def test_windows_zip(self) -> None:
         windows = self.root / "windows.zip"
         with zipfile.ZipFile(windows, "w") as z:
             z.writestr("root/LICENSE", "License")
@@ -439,25 +437,8 @@ class ManagerTests(unittest.TestCase):
         target = measure(
             manager.target(tag, "1.2.3", digest(windows.read_bytes())), (), self.root
         )
-        with (
-            patch("platform.system", return_value="Windows"),
-            patch("platform.machine", return_value="AMD64"),
-        ):
-            self.assertEqual(select_host({host_key(tag): tag}), tag)
         folder = self.extract(target, windows)
         check_installation(folder, target, None)
-        mac = replace(self.target, tag="macosx_13_0_arm64")
-        with (
-            patch("platform.system", return_value="Darwin"),
-            patch("platform.machine", return_value="arm64"),
-        ):
-            with (
-                patch("platform.mac_ver", return_value=("12.5", (), "")),
-                self.assertRaisesRegex(ValueError, "macOS"),
-            ):
-                select_host({host_key(mac.tag): mac.tag})
-            with self.assertRaisesRegex(ValueError, "Unsupported host"):
-                select_host({host_key(tag): tag})
 
     def cli(self, *args: str) -> str:
         with (

@@ -13,11 +13,11 @@ from dataclasses import dataclass
 from http.client import HTTPException
 from pathlib import Path
 
-from ._download import host_key
-from ._manager import Manager
 from ._parallel import workers
+from ._platforms import host_key
 from ._progress import Progress
 from ._runtime import Launcher, state_path
+from ._sdk_policy import Manager
 from ._selection import Selection
 from ._storage import observe_files
 

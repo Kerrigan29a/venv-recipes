@@ -6,22 +6,21 @@ import hashlib
 import io
 import json
 import os
-import platform
 import re
 import stat
-import sys
 import tempfile
 import unicodedata
 from contextlib import closing, contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from importlib import import_module
 from pathlib import Path
 from typing import IO, Generator
 from urllib.parse import urlsplit
 
-from ._binary import BinaryLayout, selected_entries
+from ._binary import selected_entries
 from ._parallel import ordered_map, worker_count
 from ._progress import CHECK_FILES, CHECK_HASH, Progress, byte_counter
+from ._sdk_policy import Target
 from ._sdk_tree import (
     MAX_ENTRIES,
     MAX_SDK,
@@ -33,84 +32,11 @@ from ._sdk_tree import (
     copy_hash,
     write_tree,
 )
+from ._storage import private
 from ._transfer import Redirects, download
 from .archives import tar_reader
 
 RECEIPT = ".venv-recipes.json"
-
-
-@dataclass(frozen=True)
-class Target:
-    tag: str
-    url: str
-    sha256: str
-    root: str
-    executables: dict[str, str]
-    version: str
-    receipt_sha256: str | None = None
-    layout: BinaryLayout | None = None
-
-    def lock(self) -> dict[str, str]:
-        """Only fully measured installations can be exported or reused."""
-        if self.receipt_sha256 is None:
-            raise ValueError("Missing SDK receipt digest")
-        return {
-            "format": "venv-recipes-sdk-1",
-            "version": self.version,
-            "platform": self.tag,
-            "url": self.url,
-            "sha256": self.sha256,
-            "receipt_sha256": self.receipt_sha256,
-        }
-
-
-def host_key(tag: str) -> str:
-    """Map persistent platform identifiers in SDK locks to native host keys."""
-    if re.fullmatch(r"macosx_[0-9]+_[0-9]+_(?:arm64|x86_64)", tag):
-        cpu = tag.split("_", 3)[3]
-        return "darwin-" + ("aarch64" if cpu == "arm64" else cpu)
-    if re.fullmatch(r"linux_[a-z0-9]+(?:_[a-z0-9]+)*", tag):
-        return "linux-" + tag.removeprefix("linux_")
-    if match := re.fullmatch(
-        r"manylinux_[0-9]+_[0-9]+_([a-z0-9]+(?:_[a-z0-9]+)*)", tag
-    ):
-        return "linux-" + match[1]
-    if tag in ("win_amd64", "win_arm64", "win32"):
-        return {
-            "win_amd64": "windows-x86_64",
-            "win_arm64": "windows-aarch64",
-            "win32": "windows-i686",
-        }[tag]
-    raise ValueError(f"Unsupported manager platform tag: {tag}")
-
-
-def select_host(hosts: dict[str, str]) -> str:
-    machine = platform.machine().lower()
-    cpu = {
-        "amd64": "x86_64",
-        "x86": "i686",
-        "arm64": "aarch64",
-        "i386": "i686",
-        "i486": "i686",
-        "i586": "i686",
-        "armv8l": "armv7l",
-    }.get(machine, machine)
-    if sys.maxsize <= 2**32 and cpu == "x86_64":
-        cpu = "i686"
-    host = platform.system().lower() + "-" + cpu
-    tag = hosts.get(host)
-    if tag is None and host == "linux-armv7l":
-        tag = hosts.get("linux-armv6l")
-    if tag is None:
-        raise ValueError(
-            f"Unsupported host {host}. Supported hosts: {', '.join(sorted(hosts))}"
-        )
-    if tag.startswith("macosx_"):
-        minimum = tuple(map(int, tag.split("_")[1:3]))
-        current = tuple(map(int, platform.mac_ver()[0].split(".")[:2]))
-        if current < minimum:
-            raise ValueError(f"Requires macOS {minimum[0]}.{minimum[1]} or newer")
-    return tag
 
 
 def receive(
@@ -143,12 +69,6 @@ def receive(
     if sha.hex() != target.sha256:
         raise ValueError("SDK archive SHA-256 mismatch")
     dest.seek(0)
-
-
-def private(path: Path) -> Path:
-    if path.resolve() != path or path.is_symlink():
-        raise ValueError(f"Refusing a redirected SDK path: {path}")
-    return path
 
 
 def fingerprint(files: dict[str, str]) -> str:

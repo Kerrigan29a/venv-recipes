@@ -13,6 +13,47 @@ MANAGER = Manager(GitHubReleases("example/demo"), {TAG: TEMPLATE})
 
 
 class PlatformTests(unittest.TestCase):
+    def test_native_tags_and_processor_aliases(self) -> None:
+        for system, machine, tag in (
+            ("Windows", "x86", "win32"),
+            ("Windows", "AMD64", "win_amd64"),
+            ("Windows", "ARM64", "win_arm64"),
+            ("Linux", "armv7l", "linux_armv6l"),
+            ("Linux", "armv8l", "linux_armv7l"),
+            ("Linux", "aarch64", "manylinux_2_17_aarch64"),
+        ):
+            with (
+                self.subTest(system=system, machine=machine),
+                patch("platform.system", return_value=system),
+                patch("platform.machine", return_value=machine),
+            ):
+                self.assertEqual(replace(MANAGER, targets={tag: TEMPLATE}).host(), tag)
+
+    def test_direct_match_precedes_arm_compatibility(self) -> None:
+        targets = dict.fromkeys(("linux_armv6l", "linux_armv7l"), TEMPLATE)
+        with (
+            patch("platform.system", return_value="Linux"),
+            patch("platform.machine", return_value="armv7l"),
+        ):
+            self.assertEqual(replace(MANAGER, targets=targets).host(), "linux_armv7l")
+
+    def test_macos_checks_the_minimum_of_the_matching_tag(self) -> None:
+        tag = "macosx_13_0_arm64"
+        manager = replace(MANAGER, targets={tag: TEMPLATE})
+        with (
+            patch("platform.system", return_value="Darwin"),
+            patch("platform.machine", return_value="arm64"),
+            patch("platform.mac_ver") as mac_version,
+        ):
+            with self.assertRaisesRegex(ValueError, "Unsupported host"):
+                MANAGER.host()
+            mac_version.assert_not_called()
+            mac_version.return_value = ("12.5", (), "")
+            with self.assertRaisesRegex(ValueError, "macOS"):
+                manager.host()
+            mac_version.return_value = ("13.0", (), "")
+            self.assertEqual(manager.host(), tag)
+
     def test_explicit_glibc_requirement(self) -> None:
         manager = replace(MANAGER, minimum_glibc={TAG: "2.28"})
         self.assertEqual(Manager.from_settings(json.dumps(manager.settings())), manager)
