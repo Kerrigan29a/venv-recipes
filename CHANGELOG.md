@@ -25,6 +25,8 @@ their own upstream versions.
 - `list` reports a missing archive digest in the release metadata. A separate
   checksum list may still supply it when you run `info` or `use`.
 - `check` reports an invalid SDK receipt when the file count is missing.
+- Extraction stops before installation if a file copied for an archive
+  link differs from the original archive member.
 - Editing a returned JSON release or exported settings leaves later
   lookups and recipe exports unchanged.
 - Lake leaves previously inaccessible and shared project files alone

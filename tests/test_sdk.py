@@ -7,13 +7,15 @@ import tarfile
 import tempfile
 import unittest
 import zipfile
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
+from typing import IO
 from unittest.mock import patch
 
 from venv_recipes import BinaryTemplate, GitHubReleases, Manager, SDKTemplate
 from venv_recipes._download import check_installation, install, inventory_receipt
 from venv_recipes._sdk_policy import Target
+from venv_recipes._sdk_tree import Entry, archive_entries
 from venv_recipes.archives import zstd_module
 from venv_recipes.manager import measure
 from venv_recipes.wheel import digest
@@ -132,6 +134,22 @@ class SDKTests(unittest.TestCase):
             copy = self.destination / "tree" / name
             self.assertFalse(copy.is_symlink())
             self.assertEqual(copy.read_bytes(), b"library")
+
+    def test_a_link_copy_must_match_the_file_read_from_the_archive(self) -> None:
+        target = self.prepare([("root/copy", "lib/tool")])
+        self.destination.mkdir()
+
+        def changed_source(name: str, source: IO[bytes]) -> Iterator[Entry]:
+            yield from archive_entries(name, source)
+            # Simulate the staged file changing before deferred links are copied.
+            (self.destination / "lib/tool").write_bytes(b"changed")
+
+        with (
+            self.path.open("rb") as archive,
+            patch("venv_recipes._download.archive_entries", changed_source),
+            self.assertRaisesRegex(ValueError, "link target changed"),
+        ):
+            inventory_receipt(target, archive, self.destination)
 
     def zip_sdk(self, extra: str | zipfile.ZipInfo | None = None) -> Target:
         self.path = self.root / "sdk.zip"

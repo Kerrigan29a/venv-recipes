@@ -273,6 +273,8 @@ class Inventory:
             return
         with (self.destination / target).open("rb") as source:
             self._add(path, source, original.executable)
+        if self.files[path] != original:
+            raise ValueError(f"SDK link target changed during extraction: {target}")
 
     def write_tree(
         self, entries: Iterator[Entry], root: str, executables: dict[str, str]
