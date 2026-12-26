@@ -1,10 +1,18 @@
 # Venv Recipes
 
-Venv Recipes turns a Python recipe into a small version manager for a precompiled tool or SDK. Each recipe produces **one Python wheel for all supported platforms**. The official project hosts the binaries. Each virtual environment owns its installed versions, settings and caches.
+Venv Recipes turns a Python recipe into a small version manager for a precompiled tool or SDK. Each recipe produces **one Python wheel for all supported platforms**. The official project hosts the binaries. Each virtual environment has its own installation.
 
 On first use the manager selects the latest stable release for your platform, downloads it from the official project and checks its SHA-256 before extraction. It keeps that version until you ask to change it. New upstream releases that follow the same naming and verification rules need no new wheel.
 
 **[Browse the recipe catalog](recipes/README.md)** for package names, supported systems and installation instructions. Each entry documents where the tool writes files and what cleanup can remove.
+
+## Design principles
+
+1. **Keep all manager state in the virtual environment.** Deleting the environment removes installed tools, partial downloads, locks and inventories.
+2. **Redirect configurable storage by default.** Recipes direct tool settings, caches, data and temporary files into the environment wherever possible. Explicit output paths take precedence.
+3. **Document what can remain outside.** Each recipe explains known side effects, such as build files in a project or credentials in the system keychain, and how to review them.
+4. **Keep `clean` focused.** Preview how much space you can reclaim and what needs manual review. Leave external files alone whenever ownership is unclear.
+5. **Process isolation is out of scope.** Tools and their child processes run with your permissions. Redirecting paths does not restrict what they can access.
 
 ## Install a package
 
@@ -47,9 +55,9 @@ These packages are unofficial. You can [verify the wheel before installing it](d
 
 ## Storage and cleanup
 
-Where the tool allows it, its launcher keeps settings, caches and temporary files under `<venv>/var/venv-recipes/<distribution>/`. Deleting the environment removes those files along with the tool. To clear just the caches and temporary files, run `<distribution>-clean` to preview the cleanup, then add `--apply`.
+Each manager stores its private files under `<venv>/var/venv-recipes/<distribution>/`. Deleting the environment removes those files automatically. Finish pending transfers and back up any settings you want to keep first.
 
-Project outputs, system keychain entries and installer caches can outlive the environment. Each recipe's README describes what the tool can leave behind and how to clean it up safely.
+To review external files, run `<distribution> clean` **before deleting the environment**, while the manager still has its records. The offline preview shows sizes where known and flags items for manual review. To keep the environment and clear caches and temporary files, run `<distribution> clean --apply`. See [cleanup and limits](docs/storage.md) for full removal, system credentials and installer caches.
 
 ## Contributing
 
@@ -59,6 +67,7 @@ When a pull request merges into `main`, GitHub Actions builds and verifies the m
 
 ## Guides
 
+- [See what changed between releases](CHANGELOG.md)
 - [Verify an upstream release and install by hash](docs/security.md)
 - [Check an installed environment for changes](docs/security.md#check-an-installed-environment-for-changes)
 - [Understand storage and cleanup](docs/storage.md)

@@ -23,7 +23,7 @@ from .manager import (
 from .wheel import digest
 
 
-def main() -> None:
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="venv-recipes")
     commands = parser.add_subparsers(dest="action", required=True)
     listing = commands.add_parser(
@@ -104,6 +104,31 @@ def main() -> None:
         action="store_true",
         help="Continue a trusted interrupted inventory from OUTPUT.partial",
     )
+    return parser
+
+
+def _archive_command(args: argparse.Namespace) -> str:
+    """Resolve the same input for fetch and sdk-lock before saving or measuring it."""
+    manager = load(args.recipe).manager
+    with closing(Progress(default="plain")) as progress:
+        if args.from_dir is None:
+            progress.update("Resolving upstream release")
+        (target,) = resolve_sdks(
+            manager,
+            [args.platform],
+            args.sdk_version,
+            args.sha256,
+            offline=args.from_dir is not None,
+        )
+        if args.action == "fetch":
+            path, sha = save_sdk(manager, target, args.out_dir, args.from_dir, progress)
+            return f"{sha}  {path}"
+        locked = measure(target, manager.redirect_hosts, args.from_dir, progress)
+        return json.dumps(locked.lock(), indent=2, sort_keys=True)
+
+
+def main() -> None:
+    parser = _parser()
     args = parser.parse_args()
     try:
         if args.action == "snapshot":
@@ -136,32 +161,11 @@ def main() -> None:
             for selector, template in manager.archives.items():
                 print(f"{selector:30} {'archive':18} {template.archive}")
         elif args.action in ("fetch", "sdk-lock"):
-            manager = load(args.recipe).manager
-            with closing(Progress(default="plain")) as progress:
-                if args.from_dir is None:
-                    progress.update("Resolving upstream release")
-                (target,) = resolve_sdks(
-                    manager,
-                    [args.platform],
-                    args.sdk_version,
-                    args.sha256,
-                    offline=args.from_dir is not None,
-                )
-                if args.action == "fetch":
-                    path, sha = save_sdk(
-                        manager, target, args.out_dir, args.from_dir, progress
-                    )
-                    result = f"{sha}  {path}"
-                else:
-                    locked = measure(
-                        target, manager.redirect_hosts, args.from_dir, progress
-                    )
-                    result = json.dumps(locked.lock(), indent=2, sort_keys=True)
-            print(result)
+            print(_archive_command(args))
         elif args.action == "build":
             path, sha = build(load(args.recipe), args.out_dir)
             print(f"{sha}  {path}")
-        else:
+        elif args.action == "verify-manager":
             sha = verify_manager(
                 args.wheel,
                 args.manifest_sha256,
@@ -174,6 +178,8 @@ def main() -> None:
                         f"{args.wheel.absolute().as_uri()} --hash=sha256:{sha}\n"
                     )
             print(f"{sha}  {args.wheel}")
+        else:
+            raise ValueError(f"Unknown command: {args.action}")
     except (
         ValueError,
         KeyError,

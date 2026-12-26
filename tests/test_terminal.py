@@ -83,6 +83,16 @@ class TerminalTests(unittest.TestCase):
             task.received(1024 * MIB)
             self.assertEqual(task.done, (("Download", "1.0 GiB"),))
 
+    def test_replacing_a_known_total_starts_a_new_meter(self) -> None:
+        with Progress() as task:
+            task.update("Download", 3, 10, "bytes")
+            assert task.display is not None
+            previous = task.display.active
+            task.update("Download", 0, 20, "bytes")
+            self.assertIsNot(task.display.active, previous)
+            self.assertEqual(task.display.active.total, 20)
+            self.assertEqual(task.display.active.current, 0)
+
     def test_consecutive_connection_failures_keep_the_confirmed_offset(self) -> None:
         with Progress(name="tool") as task:
             task.install("2.0", "the lock")

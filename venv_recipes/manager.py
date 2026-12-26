@@ -10,9 +10,10 @@ from dataclasses import replace
 from pathlib import Path
 
 from . import Manager, Package, Runtime, filename, require
-from ._download import Target, inventory_receipt, receive
+from ._download import inventory_receipt, receive
 from ._progress import Progress
 from ._releases import exact_version, sha256
+from ._sdk_policy import Target
 from ._sdk_tree import MIB, bounded
 from .wheel import MAX_WHEEL, digest, pack, wheel_name
 
@@ -20,6 +21,7 @@ SOURCE = "https://github.com/Kerrigan29a/venv-recipes"
 SCHEMA = 4
 _RUNTIME_FILES = (
     "_runtime.py",
+    "_storage.py",
     "archives.py",
     "_sdk_tree.py",
     "_download.py",
@@ -27,10 +29,11 @@ _RUNTIME_FILES = (
     "_progress.py",
     "_terminal.py",
     "_releases.py",
-    "_manager.py",
+    "_sdk_policy.py",
     "_selection.py",
     "_commands.py",
     "_parallel.py",
+    "_platforms.py",
     "_binary.py",
 )
 
@@ -114,24 +117,19 @@ def manifest(package: Package) -> bytes:
     return (json.dumps(spec, indent=2, sort_keys=True) + "\n").encode()
 
 
-def render_manager(package: Package) -> tuple[str, bytes]:
-    raw = manifest(package)
-    if len(raw) > MIB:
-        raise ValueError("Manager manifest exceeds 1 MiB")
-    if package.readme is None:
-        raise ValueError("A manager requires a README describing first use")
-    manager = package.manager
-    name = wheel_name(package.name, package.wheel_version)
-    stem = name.removesuffix("-py3-none-any.whl")
-    module = module_name(package.name)
-    info = f"{stem}.dist-info"
+def _entry_points(
+    package: Package, module: str, commands: Sequence[str]
+) -> tuple[bytes, bytes]:
+    """Generate the Python functions and their matching console scripts together."""
     settings = json.dumps(
         package.runtime.settings(), sort_keys=True, separators=(",", ":")
     )
-    policy = json.dumps(manager.settings(), sort_keys=True, separators=(",", ":"))
+    policy = json.dumps(
+        package.manager.settings(), sort_keys=True, separators=(",", ":")
+    )
     source = (
         "from ._commands import Commands\n"
-        "from ._manager import Manager\n"
+        "from ._sdk_policy import Manager\n"
         "from ._runtime import Launcher\n\n"
         f"_launcher = Launcher.from_settings({package.name!r}, "
         f"{settings!r}, {package.runtime.plugin is not None})\n"
@@ -144,10 +142,25 @@ def render_manager(package: Package) -> tuple[str, bytes]:
         f"{package.name} = {module}:manage",
         f"{package.name}-clean = {module}:cleanup",
     ]
-    commands = sorted({cmd for sdk in manager.targets.values() for cmd in sdk.commands})
     for i, command in enumerate(commands):
         scripts.append(f"{command} = {module}:run_{i}")
         source += f"\n\ndef run_{i}():\n    return _commands.run({command!r})\n"
+    return source.encode(), ("\n".join(scripts) + "\n").encode()
+
+
+def render_manager(package: Package) -> tuple[str, bytes]:
+    raw = manifest(package)
+    if len(raw) > MIB:
+        raise ValueError("Manager manifest exceeds 1 MiB")
+    if package.readme is None:
+        raise ValueError("A manager requires a README describing first use")
+    manager = package.manager
+    name = wheel_name(package.name, package.wheel_version)
+    stem = name.removesuffix("-py3-none-any.whl")
+    module = module_name(package.name)
+    info = f"{stem}.dist-info"
+    commands = sorted({cmd for sdk in manager.targets.values() for cmd in sdk.commands})
+    source, scripts = _entry_points(package, module, commands)
 
     requirements = "Requires-Dist: ansi-footer==0.8.0\n"
     if any(t.archive.endswith(".tar.zst") for t in manager.targets.values()):
@@ -164,8 +177,8 @@ def render_manager(package: Package) -> tuple[str, bytes]:
         "Description-Content-Type: text/markdown\n\n" + package.readme
     )
     files = {
-        f"{module}/__init__.py": source.encode(),
-        f"{info}/entry_points.txt": ("\n".join(scripts) + "\n").encode(),
+        f"{module}/__init__.py": source,
+        f"{info}/entry_points.txt": scripts,
         f"{info}/METADATA": metadata.encode(),
         f"{info}/WHEEL": (
             "Wheel-Version: 1.0\nGenerator: venv-recipes/5\nRoot-Is-Purelib: true\n"

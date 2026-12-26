@@ -22,7 +22,7 @@ def lean(platform: str) -> SDKTemplate:
 
 recipe = Package(
     name="venv-lean4",
-    version="0.3.0",
+    version="0.4.0",
     manager=Manager(
         source=GitHubReleases("leanprover/lean4"),
         redirect_hosts=("release-assets.githubusercontent.com",),
@@ -54,6 +54,10 @@ recipe = Package(
         },
         files={"LAKE_CONFIG": "config/lake.toml"},
         plugin=read_plugin(__file__),
+        cleanup_notice=(
+            "Review Lake projects with venv-lean4 clean --project DIR before "
+            "removing inventories. Custom outputs may remain (size unknown)."
+        ),
     ),
     license="Apache-2.0",
 )

@@ -133,6 +133,12 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Multiple"):
             release.plan(self.initial, MAIN)
 
+    def test_a_recipe_tag_does_not_execute_unrelated_recipes(self) -> None:
+        other = Path("recipes/another/recipe.py")
+        other.parent.mkdir()
+        other.write_text("raise AssertionError('not the tagged recipe')")
+        self.assertEqual(release.plan(release.ZERO, TAG), [PLAN])
+
     def test_immutable_tags_on_main_only(self) -> None:
         self.assertEqual(release.plan(release.ZERO, TAG), [PLAN])
         for before, ref in [

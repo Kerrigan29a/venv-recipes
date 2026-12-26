@@ -108,6 +108,16 @@ class TransferTests(unittest.TestCase):
         self.assertEqual(self.open.call_args.args[0].get_header("Range"), "bytes=3-")
         self.assertEqual(self.dest.getvalue(), DATA)
 
+    def test_replacement_drops_the_old_validator_before_retrying(self) -> None:
+        self.receive(
+            response(b"bad", Content_Length="10", ETag='"old"'),
+            response(DATA[:5], Content_Length="10"),
+            response(DATA[5:], 206, Content_Range="bytes 5-9/10"),
+        )
+        retry = self.open.call_args.args[0]
+        self.assertEqual(retry.get_header("Range"), "bytes=5-")
+        self.assertFalse(retry.has_header("If-range"))
+
     def test_changed_etag_on_partial_is_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, "ETag"):
             self.receive(
@@ -156,6 +166,7 @@ class TransferTests(unittest.TestCase):
             response(status=206, Content_Range="bytes 3-9/*"),
             response(status=206, Content_Range="bytes 3-9/10", Content_Length="2"),
             response(Content_Length="NaN"),
+            response(Content_Length="33"),
             response(Content_Encoding="gzip"),
             response(Transfer_Encoding="chunked", Content_Length="10"),
             response(url="http://example.org/download"),
@@ -202,6 +213,25 @@ class TransferTests(unittest.TestCase):
             self.receive(response(b"wrong"))
         self.assertEqual(self.dest.getvalue(), b"")
         self.sleep.assert_not_called()
+
+    def test_redirect_policy_checks_every_hop(self) -> None:
+        for url in (
+            "http://example.org/demo",
+            "https://example.org:8080/demo",
+            "https://example.org.evil.test/demo",
+            "https://user@example.org/demo",
+            "file:///tmp/demo",
+        ):
+            with self.subTest(url=url), self.assertRaisesRegex(ValueError, "origin"):
+                self.guard.redirect_request(
+                    Request(URL),
+                    io.BytesIO(),
+                    302,
+                    "Found",
+                    HTTPMessage(),
+                    url,
+                )
+        self.guard.validate(CDN)
 
     def test_redirect_carries_only_normal_request_headers(self) -> None:
         request = Request(URL, headers={"Range": "bytes=3-", "If-Range": '"v1"'})

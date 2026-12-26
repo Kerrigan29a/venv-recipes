@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import hashlib
+import io
+import json
 import posixpath
 import re
 import stat
@@ -11,9 +13,13 @@ import unicodedata
 import zipfile
 from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass
-from typing import IO, Protocol
+from pathlib import Path
+from typing import IO, TYPE_CHECKING, NamedTuple, Protocol
 
 from .archives import tar_reader
+
+if TYPE_CHECKING:
+    from ._progress import Progress
 
 MIB = 1024 * 1024
 MAX_SDK = 1024 * MIB
@@ -151,33 +157,23 @@ def relative_path(root: str, path: str) -> str:
     return "/".join(parts[1:])
 
 
-class TreeWriter(Protocol):
-    def add(self, path: str, source: Reader | bytes, executable: bool) -> str: ...
-
-    def copy(self, path: str, target: str, executable: bool) -> None: ...
-
-
-def write_tree(
-    writer: TreeWriter,
-    entries: Iterator[Entry],
-    root: str,
-    executables: dict[str, str],
-    windows: bool,
-) -> dict[str, str]:
-    seen = set()
+def _checked_members(
+    entries: Iterator[Entry], root: str, windows: bool
+) -> Iterator[tuple[str, Entry]]:
+    """Yield only files and links. Check directory conflicts before writing each one."""
+    # A child implies its parents exist, but the archive can still name each
+    # parent explicitly once, even after the child.
+    explicit = set()
     directories: set[str] = set()
     leaves: set[str] = set()
-    links = {}
-    files = {}
-    has_license = False
     for entry in entries:
         path = relative_path(root, entry.name)
         if windows:
             check_windows_path(path)
         key = unicodedata.normalize("NFC", path).casefold()
-        if key in seen:
+        if key in explicit:
             raise ValueError(f"Duplicate SDK path: {path}")
-        seen.add(key)
+        explicit.add(key)
         parent = posixpath.dirname(key)
         while parent:
             if parent in leaves:
@@ -190,41 +186,133 @@ def write_tree(
         if not path or key in directories:
             raise ValueError(f"Expected SDK directory: {entry.name}")
         leaves.add(key)
-        if entry.link is not None:
-            links[path] = relative_path(root, entry.link)
-            continue
-        assert entry.stream is not None
-        executable = entry.executable or (windows and path.lower().endswith(".exe"))
-        if path in ("LICENSE", "LICENSES", "PATENTS"):
-            license_data = bounded(entry.stream, MIB)
-            if path == "LICENSE":
-                has_license = bool(license_data)
-            sha = writer.add(path, license_data, executable)
+        yield path, entry
+
+
+def _link_source(path: str, links: dict[str, str]) -> str:
+    chain = {path}
+    target = links[path]
+    while target in links:
+        if target in chain or len(chain) > 40:
+            raise ValueError("Invalid SDK link chain")
+        chain.add(target)
+        target = links[target]
+    return target
+
+
+class FileRecord(NamedTuple):
+    sha256: str
+    size: int
+    executable: bool
+
+
+def fingerprint(files: dict[str, FileRecord], *, windows: bool) -> str:
+    """Preserve the SDK lock format. Windows records no POSIX execute bit."""
+    records = {
+        unicodedata.normalize("NFC", path): (
+            ("x" if file.executable and not windows else "-") + file.sha256
+        )
+        for path, file in files.items()
+    }
+    encoder = json.JSONEncoder(sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256()
+    for chunk in encoder.iterencode(records):
+        digest.update(chunk.encode())
+    return digest.hexdigest()
+
+
+class Inventory:
+    """Measure a verified archive, optionally materializing it in a new directory."""
+
+    def __init__(
+        self,
+        destination: Path | None,
+        *,
+        windows: bool,
+        progress: Progress | None = None,
+    ) -> None:
+        self.destination = destination
+        self.windows = windows
+        self.progress = progress
+        self.total = 0
+        self.files: dict[str, FileRecord] = {}
+        self.phase = "Extract" if destination is not None else "Measure"
+        if progress is not None:
+            progress.update(self.phase, unit="files")
+
+    def _add(self, path: str, source: Reader | bytes, executable: bool) -> None:
+        if isinstance(source, bytes):
+            source = io.BytesIO(source)
+        if self.destination is None:
+            sha, size = copy_hash(source, None, MAX_TREE - self.total)
         else:
-            sha = writer.add(path, entry.stream, executable)
-        files[path] = (executable, sha)
+            dest = self.destination / path
+            dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with dest.open("xb") as file:
+                sha, size = copy_hash(source, file, MAX_TREE - self.total)
+            dest.chmod(0o700 if executable else 0o600)
+        if executable and not size:
+            raise ValueError("Empty SDK executable")
+        self.total += size
+        self.files[path] = FileRecord(sha.hex(), size, executable)
+        self._report_progress()
 
-    # Materialize internal links as regular files on every host. Reject
-    # cycles, directories and paths outside this verified archive.
-    for path, target in links.items():
-        chain = {path}
-        while target in links:
-            if target in chain or len(chain) > 40:
-                raise ValueError("Invalid SDK link chain")
-            chain.add(target)
-            target = links[target]
-        if target not in files:
-            raise ValueError(f"Missing SDK link target: {target}")
-        executable, sha = files[target]
-        writer.copy(path, target, executable)
-        files[path] = (executable, sha)
+    def _report_progress(self) -> None:
+        if self.progress is not None:
+            self.progress.update(
+                self.phase, len(self.files), unit="files", file_bytes=self.total
+            )
 
-    if not has_license:
-        raise ValueError("Missing SDK license")
-    commands = {}
-    for cmd, exe in executables.items():
-        path = f"bin/{exe}"
-        if path not in files or not files[path][0]:
-            raise ValueError(f"Missing executable SDK command: {cmd}")
-        commands[cmd] = files[path][1]
-    return commands
+    def _copy(self, path: str, target: str) -> None:
+        original = self.files[target]
+        if self.destination is None:
+            self.total += original.size
+            if self.total > MAX_TREE:
+                raise ValueError("File size limit exceeded")
+            self.files[path] = original
+            return
+        with (self.destination / target).open("rb") as source:
+            self._add(path, source, original.executable)
+        if self.files[path] != original:
+            raise ValueError(f"SDK link target changed during extraction: {target}")
+
+    def write_tree(
+        self, entries: Iterator[Entry], root: str, executables: dict[str, str]
+    ) -> dict[str, str]:
+        """Read each member once, then materialize links and check all commands."""
+        links: dict[str, str] = {}
+        has_license = False
+        for path, entry in _checked_members(entries, root, self.windows):
+            if entry.link is not None:
+                links[path] = relative_path(root, entry.link)
+                continue
+            assert entry.stream is not None
+            executable = entry.executable or (
+                self.windows and path.lower().endswith(".exe")
+            )
+            if path in ("LICENSE", "LICENSES", "PATENTS"):
+                license_data = bounded(entry.stream, MIB)
+                if path == "LICENSE":
+                    has_license = bool(license_data)
+                self._add(path, license_data, executable)
+            else:
+                self._add(path, entry.stream, executable)
+
+        # A link can precede its target. Always copy from a regular archive member.
+        for path in links:
+            target = _link_source(path, links)
+            if target not in self.files:
+                raise ValueError(f"Missing SDK link target: {target}")
+            self._copy(path, target)
+
+        if not has_license:
+            raise ValueError("Missing SDK license")
+        commands = {}
+        for cmd, exe in executables.items():
+            file = self.files.get(f"bin/{exe}")
+            if file is None or not file.executable:
+                raise ValueError(f"Missing executable SDK command: {cmd}")
+            commands[cmd] = file.sha256
+        # Include links copied without reading extra bytes during measurement.
+        self._report_progress()
+        return commands

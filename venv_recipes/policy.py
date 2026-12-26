@@ -20,10 +20,11 @@ def read_plugin(recipe_file: str | Path) -> str:
     except SyntaxError as exc:
         raise ValueError(f"Invalid plugin syntax: {exc}") from exc
     if not any(
-        isinstance(node, ast.FunctionDef) and node.name in ("run", "clean_project")
+        isinstance(node, ast.FunctionDef)
+        and node.name in ("run", "watch_files", "project_paths", "clean_project")
         for node in tree.body
     ):
-        raise ValueError("Expected run or clean_project in plugin.py")
+        raise ValueError("Expected a supported launcher or cleanup hook in plugin.py")
     return source
 
 
@@ -76,11 +77,12 @@ class Runtime:
             raise ValueError("Runtime settings exceed 64 KiB")
 
     def settings(self) -> dict[str, object]:
+        """Return independent settings for serialization or editing."""
         return {
-            "directories": self.directories,
-            "files": self.files,
-            "variables": self.variables,
-            "always": self.always,
+            "directories": self.directories.copy(),
+            "files": self.files.copy(),
+            "variables": self.variables.copy(),
+            "always": self.always.copy(),
             "cleanup_notice": self.cleanup_notice,
             "writable_directories": self.writable_directories,
         }

@@ -5,11 +5,11 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from ._binary import LicenseSection as LicenseSection
-from ._manager import BinaryTemplate as BinaryTemplate
-from ._manager import Manager as Manager
-from ._manager import SDKTemplate as SDKTemplate
 from ._releases import GitHubReleases as GitHubReleases
 from ._releases import JSONReleases as JSONReleases
+from ._sdk_policy import BinaryTemplate as BinaryTemplate
+from ._sdk_policy import Manager as Manager
+from ._sdk_policy import SDKTemplate as SDKTemplate
 from .policy import Runtime as Runtime
 from .policy import read_plugin as read_plugin
 

@@ -111,17 +111,21 @@ The independent generator has no display dependency. Its `fetch`, `sdk-lock`, `s
 
 Each package declares a [Runtime](../venv_recipes/policy.py). Use `runtime=Runtime()` for the default [private storage and cleanup](storage.md) policy.
 
+Apply the [design principles](../README.md#design-principles) on each supported OS. Check where the tool writes on first use and during a typical task. Redirect every configurable storage path the default launcher misses. Respect explicit output paths and document any remaining external effects in the package README.
+
 | Argument | Behavior |
 |---|---|
 | `directories` | Map environment variables to private directories to create. |
 | `files` | Map variables to private files. Only their parent directories are created. |
-| `variables` | Set literal values during isolated execution, for example to disable an update check. |
+| `variables` | Set literal values, for example to disable an update check. System mode skips these settings. |
 | `always` | Set variables even in system mode. The literal token `{install}` expands to the selected tool's root containing `bin/`. |
-| `cleanup_notice` | Print a reminder when the user selects `--all`. |
+| `cleanup_notice` | Show manual checks and possible external effects during each cleanup. |
 | `writable_directories` | Set to `True` for tools that leave read-only directories. The cleaner makes directories writable within the selected private tree before removal. |
 | `plugin` | Use `read_plugin(__file__)` to include an adjacent, reviewed Python module. |
 
 Use upper-case environment names once each. Private paths are relative to the distribution's state directory. Use forward slashes and avoid empty components, `.` and `..`. The default cleaner removes `cache/` and `tmp/` on request. Put persistent data in other subdirectories.
+
+Use `cleanup_notice` when a manual check is enough. Add a project cleanup hook only when the recipe can reliably identify disposable files. If ownership is uncertain, report the path and size when known and leave the file in place.
 
 ## Optional plugin
 
@@ -142,9 +146,11 @@ def run(command: str, args: list[str], env: dict[str, str], root: Path) -> int |
 ```
 
 - `run(command, args, env, root)` receives the executable basename, the full argument list starting with the absolute binary path, the child environment and the private state directory. Return `None` to delegate or an integer exit code if the plugin ran the command itself. System mode bypasses this hook.
-- `clean_project(root: Path, project: Path, apply: bool) -> None` enables `<distribution>-clean --project DIR`. The project is resolved to an existing path. Preview when `apply` is false. Restrict removal to recorded outputs that still match a fresh inspection. Leave uncertain files in place. The normal cache and full-state cleanup operations remain available separately.
+- `watch_files(command, args, env)` returns individual file paths to check before and after the child runs. Choose only predictable local outputs. The launcher records paths whose metadata changed outside the environment. A later cleanup reports their current size and never deletes them. The hook runs only when execution is delegated to the launcher. Avoid inferring paths from arbitrary arguments or storing secrets.
+- `project_paths(root: Path, project: Path | None)` yields specific project files or directories for read-only size reports. With no project argument, consult private records of previous runs. Validate those records and restrict directory scans to well-defined locations. Keep shared output separate from private storage.
+- `clean_project(root: Path, project: Path, apply: bool) -> None` enables `<distribution> clean --project DIR`. The project is resolved to an existing path. Preview when `apply` is false. Restrict removal to recorded outputs that still match a fresh inspection. Leave uncertain files in place. The normal cache and full-state cleanup operations remain available separately.
 
-Define either hook or both. Use Python 3.9-compatible standard library code in one regular UTF-8 file up to 64 KiB. Keep module import free of side effects. The builder checks syntax and hook names without importing the plugin. The installed launcher imports its own packaged copy. **Plugins run with the user's permissions**, including when the cleaner loads them. Review them as carefully as the native program.
+Define only the hooks your recipe needs. Use Python 3.9-compatible standard library code in one regular UTF-8 file up to 64 KiB. Keep module import free of side effects. The builder checks syntax and hook names without importing the plugin. The installed launcher imports its own packaged copy. **Plugins run with the user's permissions**, including when the cleaner loads them. Review them as carefully as the native program.
 
 ## Packaging and description
 

@@ -7,6 +7,7 @@ from venv_recipes import (
     Manager,
     Package,
     Runtime,
+    read_plugin,
 )
 
 
@@ -23,7 +24,7 @@ def rclone(target: str) -> BinaryTemplate:
 
 recipe = Package(
     name="venv-rclone",
-    version="0.3.0",
+    version="0.4.0",
     license="MIT",
     runtime=Runtime(
         directories={
@@ -33,7 +34,12 @@ recipe = Package(
             "RCLONE_BISYNC_WORKDIR": "state/bisync",
         },
         files={"RCLONE_CONFIG": "config/rclone.conf"},
-        cleanup_notice="Finish transfers and unmount first. The cache may contain unsent files.",
+        plugin=read_plugin(__file__),
+        cleanup_notice=(
+            "Finish transfers and unmount first. The VFS cache may contain unsent files. "
+            "Check custom cache, temp and work directories and rotated logs separately "
+            "(size unknown)."
+        ),
     ),
     manager=Manager(
         source=GitHubReleases("rclone/rclone", checksums="SHA256SUMS"),

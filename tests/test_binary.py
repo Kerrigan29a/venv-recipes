@@ -4,12 +4,10 @@ import io
 import json
 import unittest
 from dataclasses import replace
-from unittest.mock import patch
 
 from venv_recipes import BinaryTemplate, GitHubReleases, LicenseSection, Manager
 from venv_recipes._binary import license_excerpt, selected_entries
-from venv_recipes._download import Inventory, select_host
-from venv_recipes._sdk_tree import MIB, Entry, write_tree
+from venv_recipes._sdk_tree import MIB, Entry, FileRecord, Inventory
 from venv_recipes.wheel import digest
 
 TEMPLATE = BinaryTemplate(
@@ -29,13 +27,9 @@ def notice() -> Entry:
 
 
 def extract(*entries: Entry) -> Inventory:
-    output = Inventory(None, False)
-    write_tree(
-        output,
-        selected_entries(LAYOUT, iter(entries)),
-        "payload",
-        {"demo": "demo"},
-        False,
+    output = Inventory(None, windows=False)
+    output.write_tree(
+        selected_entries(LAYOUT, iter(entries)), "payload", {"demo": "demo"}
     )
     return output
 
@@ -49,10 +43,12 @@ class CommandManagerTests(unittest.TestCase):
             notice(),
         )
         self.assertEqual(
-            inventory.hashes,
-            {"bin/demo": "x" + digest(b"command"), "LICENSE": "-" + digest(b"notice")},
+            inventory.files,
+            {
+                "bin/demo": FileRecord(digest(b"command"), 7, executable=True),
+                "LICENSE": FileRecord(digest(b"notice"), 6, executable=False),
+            },
         )
-        self.assertEqual(inventory.sizes, {"bin/demo": 7, "LICENSE": 6})
 
     def test_missing_duplicate_link_unsafe_and_empty_members_are_rejected(self) -> None:
         broken = (
@@ -110,22 +106,6 @@ class CommandManagerTests(unittest.TestCase):
             replace(TEMPLATE, archive="demo.exe")
         with self.assertRaises(ValueError):
             replace(TEMPLATE, license_file=TEMPLATE.binary)
-
-    def test_processor_aliases_prefer_a_direct_match(self) -> None:
-        with (
-            patch("platform.system", return_value="Linux"),
-            patch("platform.machine", return_value="armv7l"),
-        ):
-            hosts = {"linux-armv6l": "linux_armv6l"}
-            self.assertEqual(select_host(hosts), "linux_armv6l")
-            self.assertEqual(
-                select_host({**hosts, "linux-armv7l": "linux_armv7l"}), "linux_armv7l"
-            )
-        with (
-            patch("platform.system", return_value="Windows"),
-            patch("platform.machine", return_value="x86"),
-        ):
-            self.assertEqual(select_host({"windows-i686": "win32"}), "win32")
 
     def test_license_section_rejects_ambiguous_or_empty_text(self) -> None:
         section = LicenseSection("License", "Credits")

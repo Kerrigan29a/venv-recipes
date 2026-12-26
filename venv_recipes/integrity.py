@@ -266,6 +266,26 @@ def _order(key: str) -> tuple[str, ...]:
     return () if key == "." else tuple(key.split("/"))
 
 
+def _differences(
+    expected: Iterator[tuple[str, str]], current: Iterator[tuple[str, str]]
+) -> Iterator[tuple[str, str]]:
+    """Merge two inventories in component order, keeping just one row from each."""
+    before = next(expected, None)
+    for key, value in current:
+        while before is not None and _order(before[0]) < _order(key):
+            yield "removed", before[0]
+            before = next(expected, None)
+        if before is None or before[0] != key:
+            yield "added", key
+            continue
+        if value != before[1]:
+            yield "changed", key
+        before = next(expected, None)
+    while before is not None:
+        yield "removed", before[0]
+        before = next(expected, None)
+
+
 def audit(
     venv: Path,
     baseline: Path,
@@ -279,14 +299,17 @@ def audit(
     root = _locations(venv, baseline)
     if not baseline.is_file():
         raise ValueError("Expected a regular baseline file")
-    changes = 0
-    sample = []
+    count = 0
 
-    def difference(kind: str, key: str) -> None:
-        nonlocal changes
-        changes += 1
-        if changes <= 30:
-            sample.append(f"{kind} {ascii(key)}")
+    def current() -> Iterator[tuple[str, str]]:
+        nonlocal count
+        if progress is not None:
+            progress.update("Checking environment", unit="paths")
+        for path, _, value in ordered_map(_entry, _paths(root), jobs):
+            yield path.relative_to(root).as_posix(), value
+            count += 1
+            if progress is not None:
+                progress.update("Checking environment", count, unit="paths")
 
     with tempfile.TemporaryFile() as sealed:
         with baseline.open("rb") as stream:
@@ -297,28 +320,12 @@ def audit(
         if sha.hex() != sha256:
             raise ValueError("SHA-256 mismatch for environment baseline")
         sealed.seek(0)
-        expected = _reference(sealed)
-        before = next(expected, None)
-        count = 0
-        if progress is not None:
-            progress.update("Checking environment", unit="paths")
-        for path, _, value in ordered_map(_entry, _paths(root), jobs):
-            key = path.relative_to(root).as_posix()
-            while before is not None and _order(before[0]) < _order(key):
-                difference("removed", before[0])
-                before = next(expected, None)
-            if before is None or before[0] != key:
-                difference("added", key)
-            else:
-                if value != before[1]:
-                    difference("changed", key)
-                before = next(expected, None)
-            count += 1
-            if progress is not None:
-                progress.update("Checking environment", count, unit="paths")
-        while before is not None:
-            difference("removed", before[0])
-            before = next(expected, None)
+        changes = 0
+        sample = []
+        for kind, key in _differences(_reference(sealed), current()):
+            changes += 1
+            if changes <= 30:
+                sample.append(f"{kind} {ascii(key)}")
     if changes:
         message = "\n".join(sample)
         more = "\nOnly the first 30 differences are shown." if changes > 30 else ""

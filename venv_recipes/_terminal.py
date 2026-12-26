@@ -10,7 +10,7 @@ from typing import Any
 
 from ansi_footer.estimators import LinearCostEstimator
 
-from ._progress import CHECK_FILES, CHECK_HASH, Progress
+from ._progress import CHECK_FILES, CHECK_HASH, Phase, Progress
 
 _STEPS = ("Download", CHECK_HASH, "Extract", CHECK_FILES)
 _RESULT = max(map(len, _STEPS)) + 2
@@ -121,19 +121,10 @@ class Display:
             return self.group
         return self.active
 
-    def update(
-        self, task: Progress, previous: tuple[str, int, str], retry_in: float
-    ) -> None:
-        label, total, unit = task.phase
-        old_label, old_total, old_unit = previous
-        if (
-            unit
-            and not retry_in
-            and (label, unit) == (old_label, old_unit)
-            and (total == old_total or not old_total)
-        ):
-            if total != old_total:
-                self.active.set_total(total)
+    def update(self, task: Progress, previous: Phase, retry_in: float) -> None:
+        if not retry_in and task.phase.continues(previous):
+            if task.phase.total != previous.total:
+                self.active.set_total(task.phase.total)
             if self.estimate is None:
                 self.active.update(task.current)
             else:
@@ -141,6 +132,7 @@ class Display:
                 self.active.update(task.current, eta_seconds=seconds)
             return
 
+        label, total, unit = task.phase
         self.estimate = None
         if retry_in:
             active = _Retry(self.api, task.current, total, retry_in)
@@ -164,7 +156,7 @@ class Display:
         else:
             active = self.api.Status(label, show_elapsed=not task.origin).start()
         self._show(task, active)
-        if not old_label:
+        if not previous.label:
             self.stack.enter_context(self.footer)
             self.stack.enter_context(self.api.auto_refresh(self.footer))
 
@@ -200,7 +192,7 @@ class Display:
             if broken or self.group is None or (error is None and not task.selected):
                 return
             label = (
-                task.phase[0]
+                task.phase.label
                 if error
                 else CHECK_FILES.ljust(_RESULT) + f"{task.current} verified"
             )
