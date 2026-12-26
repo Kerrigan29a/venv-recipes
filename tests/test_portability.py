@@ -24,9 +24,59 @@ from venv_recipes.manager import render_manager
 from venv_recipes.wheel import digest
 
 
+def demo_package(*, single_command: bool) -> Package:
+    def template(platform: str) -> SDKTemplate | BinaryTemplate:
+        if single_command:
+            command = "demo.exe" if platform.startswith("win") else "demo"
+            return BinaryTemplate(
+                "demo-{version}.zip",
+                "demo-{version}/bin/" + command,
+                "demo-{version}/LICENSE",
+            )
+        return SDKTemplate("demo-{version}.zip", "demo-{version}", ("demo",))
+
+    manager = Manager(
+        GitHubReleases("example/tool"),
+        {
+            platform: template(platform)
+            for platform in (
+                "linux_x86_64",
+                "linux_aarch64",
+                "win_amd64",
+                "macosx_13_0_arm64",
+                "macosx_13_0_x86_64",
+            )
+        },
+    )
+    return Package(
+        "demo-manager",
+        "0.1.0",
+        "MIT",
+        manager=manager,
+        runtime=Runtime(),
+        readme="Offline test.\n",
+    )
+
+
+def write_archive(root: Path) -> Path:
+    archive = root / "demo-2.0.0.zip"
+    exe = "demo.exe" if os.name == "nt" else "demo"
+    with zipfile.ZipFile(archive, "w") as out:
+        out.writestr("demo-2.0.0/LICENSE", "Fixture")
+        out.writestr("demo-2.0.0/lib/file", "Library")
+        command = zipfile.ZipInfo("demo-2.0.0/bin/" + exe)
+        command.create_system = 3
+        command.external_attr = (stat.S_IFREG | 0o755) << 16
+        # The placeholder is checked as data, never executed.
+        out.writestr(command, b"fixture")
+    return archive
+
+
 @unittest.skipUnless(shutil.which("uv"), "Needs uv for isolated wheel installation")
 class InstalledManagerTests(unittest.TestCase):
     def test_installed_manager(self) -> None:
+        if sys.platform not in ("linux", "darwin", "win32"):
+            self.skipTest("Host outside the fixture targets")
         interpreters = [sys.executable]
         if older := os.environ.get("VENV_RECIPES_TEST_PYTHON"):
             interpreters.append(older)
@@ -39,59 +89,13 @@ class InstalledManagerTests(unittest.TestCase):
                     self.exercise(Path(work).resolve(), interpreter, single_command)
 
     def exercise(self, root: Path, interpreter: str, single_command: bool) -> None:
-        tag = {
-            "linux": "linux_x86_64",
-            "darwin": "macosx_13_0_x86_64",
-            "win32": "win_amd64",
-        }.get(sys.platform)
-        if not tag:
-            self.skipTest("Host outside the fixture targets")
-
-        def template(platform: str) -> SDKTemplate | BinaryTemplate:
-            if single_command:
-                command = "demo.exe" if platform.startswith("win") else "demo"
-                return BinaryTemplate(
-                    "demo-{version}.zip",
-                    "demo-{version}/bin/" + command,
-                    "demo-{version}/LICENSE",
-                )
-            return SDKTemplate("demo-{version}.zip", "demo-{version}", ("demo",))
-
-        manager = Manager(
-            GitHubReleases("example/tool"),
-            {
-                platform: template(platform)
-                for platform in (
-                    "linux_x86_64",
-                    "linux_aarch64",
-                    "win_amd64",
-                    "macosx_13_0_arm64",
-                    "macosx_13_0_x86_64",
-                )
-            },
-        )
-        package = Package(
-            "demo-manager",
-            "0.1.0",
-            "MIT",
-            manager=manager,
-            runtime=Runtime(),
-            readme="Offline test.\n",
-        )
+        package = demo_package(single_command=single_command)
         filename, raw = render_manager(package)
         wheel = root / filename
         wheel.write_bytes(raw)
-        archive = root / "demo-2.0.0.zip"
-        exe = "demo.exe" if os.name == "nt" else "demo"
-        with zipfile.ZipFile(archive, "w") as out:
-            out.writestr("demo-2.0.0/LICENSE", "Fixture")
-            out.writestr("demo-2.0.0/lib/file", "Library")
-            command = zipfile.ZipInfo("demo-2.0.0/bin/" + exe)
-            command.create_system = 3
-            command.external_attr = (stat.S_IFREG | 0o755) << 16
-            # The placeholder is checked as data, never executed.
-            out.writestr(command, b"fixture")
+        archive = write_archive(root)
         sha = digest(archive.read_bytes())
+
         venv = root / "private venv"
         scripts = venv / ("Scripts" if os.name == "nt" else "bin")
         suffix = ".exe" if os.name == "nt" else ""
@@ -131,6 +135,7 @@ class InstalledManagerTests(unittest.TestCase):
             "--no-deps",
             wheel,
         )
+
         self.assertIn("offline", run(manager_cli, "use", "stable", ok=False))
         self.assertIn(
             "SHA-256",
@@ -152,10 +157,12 @@ class InstalledManagerTests(unittest.TestCase):
         self.assertEqual(run(manager_cli, "current"), "2.0.0")
         lock = root / "sdk.lock"
         lock.write_text(run(manager_cli, "lock"), encoding="utf-8")
+        manager = package.manager
         self.assertEqual(manager.read_lock(manager.host(), lock).sha256, sha)
         self.assertIn(
             "Verified", run(manager_cli, "check", "--lock", lock, "--jobs", "2")
         )
+
         folder = venv / "var" / "venv-recipes" / package.name
         scratch = folder / "cache" / "example.part"
         scratch.parent.mkdir(exist_ok=True)
@@ -173,6 +180,7 @@ class InstalledManagerTests(unittest.TestCase):
         run(manager_cli, "clean", "--apply")
         self.assertFalse(scratch.exists())
         self.assertEqual(run(manager_cli, "current"), "2.0.0")
+
         baseline = root / "venv.jsonl"
         pin = snapshot(venv, baseline, 2)
         audit(venv, baseline, pin, 4)
@@ -183,6 +191,7 @@ class InstalledManagerTests(unittest.TestCase):
         self.assertIn("SDK files", run(manager_cli, "check", ok=False))
         with self.assertRaisesRegex(ValueError, changed):
             audit(venv, baseline, pin)
+
         run(manager_cli, "clean", "--all", "--apply")
         self.assertFalse(folder.exists())
         self.assertIn("0 B selected", run(manager_cli, "clean"))
@@ -192,6 +201,7 @@ class InstalledManagerTests(unittest.TestCase):
         )
         self.assertIn("Verified", run(manager_cli, "check"))
         run(clean, "--all", "--apply")
+
         # Two separate processes exercise the installed Python 3.9 code too.
         fixture = Path(__file__).with_name("transfer_fixture.py").resolve()
         script = (python, "-I", "-B", fixture, package.name, archive, lock)
