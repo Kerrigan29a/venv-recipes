@@ -46,6 +46,35 @@ class CatalogProviderTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "exact upstream version"):
                 source.resolve("2.0-rc.")
 
+    def test_editing_one_result_does_not_change_the_cached_catalog(self) -> None:
+        source = replace(SOURCE)
+        name = "demo2.0.x86.tar.gz"
+        with patch(
+            "venv_recipes._releases._metadata", return_value=[catalog_item("2.0")]
+        ) as read:
+            listed = next(source.releases())
+            exact = source.resolve("2.0")
+            listed.assets.clear()
+            self.assertEqual(exact.digest(name), SHA)
+            exact.assets.clear()
+            self.assertEqual(source.resolve("stable").digest(name), SHA)
+            read.assert_called_once()
+
+    def test_exported_settings_do_not_change_the_recipe(self) -> None:
+        manager = Manager(
+            SOURCE,
+            {TAG: TEMPLATE},
+            asset_versions={"2.0": "1.9"},
+            minimum_glibc={TAG: "2.17"},
+        )
+        exported = manager.settings()
+        for key in ("asset_versions", "minimum_glibc"):
+            mapping = exported[key]
+            assert isinstance(mapping, dict)
+            mapping.clear()
+        self.assertEqual(manager.filename(TAG, "2.0"), "demo1.9.x86.tar.gz")
+        self.assertEqual(manager.settings()["minimum_glibc"], {TAG: "2.17"})
+
     def test_numeric_stable_selection_shares_one_snapshot(self) -> None:
         source = replace(SOURCE)
         rows = [

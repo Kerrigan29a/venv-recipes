@@ -129,6 +129,14 @@ class RuntimeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             Runtime(variables={"VALUE": "a\x00b"})
 
+    def test_editing_exported_settings_preserves_the_next_manifest(self) -> None:
+        runtime = Runtime(directories={"CACHE": "cache/demo"})
+        settings = runtime.settings()
+        paths = settings["directories"]
+        assert isinstance(paths, dict)
+        paths.clear()
+        self.assertEqual(runtime.manifest()["directories"], {"CACHE": "cache/demo"})
+
     def test_script_boundary(self) -> None:
         tag = "win_amd64"
         spec = BinaryTemplate("demo.zip", "demo.exe", "LICENSE")

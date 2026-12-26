@@ -262,7 +262,7 @@ class Manager:
         spec: dict[str, object] = {
             "targets": {tag: asdict(sdk) for tag, sdk in self.targets.items()},
             "redirect_hosts": self.redirect_hosts,
-            "asset_versions": self.asset_versions,
+            "asset_versions": self.asset_versions.copy(),
         }
         if isinstance(self.source, GitHubReleases):
             source = asdict(self.source)
@@ -272,7 +272,7 @@ class Manager:
         else:
             spec["json_releases"] = asdict(self.source)
         if self.minimum_glibc:
-            spec["minimum_glibc"] = self.minimum_glibc
+            spec["minimum_glibc"] = self.minimum_glibc.copy()
         return spec
 
     @classmethod

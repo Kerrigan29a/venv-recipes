@@ -8,7 +8,7 @@ import os
 import re
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import Iterator
 from urllib.parse import urlsplit
@@ -353,25 +353,28 @@ class JSONReleases:
         return assets
 
     def releases(self) -> Iterator[Release]:
-        yield from self._catalog.values()
+        for version in self._catalog:
+            yield self.resolve(version)
 
     def latest_version(self) -> str:
-        return self.resolve("stable").version
-
-    def resolve(self, selector: str) -> Release:
-        if selector != "stable":
-            release = self._catalog.get(exact_version(selector))
-            if release is None:
-                raise ValueError("Upstream release not found")
-            return release
-        stable: dict[tuple[int, ...], Release] = {}
-        for item in self.releases():
+        stable: dict[tuple[int, ...], str] = {}
+        for item in self._catalog.values():
             if item.prerelease:
                 continue
             series = tuple(map(int, item.version.split(".")))
             if series in stable:
                 raise ValueError("Ambiguous numeric versions in release catalog")
-            stable[series] = item
+            stable[series] = item.version
         if not stable:
             raise ValueError("No stable release in the catalog")
         return stable[max(stable)]
+
+    def resolve(self, selector: str) -> Release:
+        """Share one metadata request. Each caller owns its returned asset map."""
+        version = (
+            self.latest_version() if selector == "stable" else exact_version(selector)
+        )
+        release = self._catalog.get(version)
+        if release is None:
+            raise ValueError("Upstream release not found")
+        return replace(release, assets=release.assets.copy())

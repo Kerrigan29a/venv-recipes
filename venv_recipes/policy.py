@@ -77,11 +77,12 @@ class Runtime:
             raise ValueError("Runtime settings exceed 64 KiB")
 
     def settings(self) -> dict[str, object]:
+        """Return independent settings for serialization or editing."""
         return {
-            "directories": self.directories,
-            "files": self.files,
-            "variables": self.variables,
-            "always": self.always,
+            "directories": self.directories.copy(),
+            "files": self.files.copy(),
+            "variables": self.variables.copy(),
+            "always": self.always.copy(),
             "cleanup_notice": self.cleanup_notice,
             "writable_directories": self.writable_directories,
         }
