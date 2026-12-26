@@ -115,21 +115,16 @@ def manifest(package: Package) -> bytes:
     return (json.dumps(spec, indent=2, sort_keys=True) + "\n").encode()
 
 
-def render_manager(package: Package) -> tuple[str, bytes]:
-    raw = manifest(package)
-    if len(raw) > MIB:
-        raise ValueError("Manager manifest exceeds 1 MiB")
-    if package.readme is None:
-        raise ValueError("A manager requires a README describing first use")
-    manager = package.manager
-    name = wheel_name(package.name, package.wheel_version)
-    stem = name.removesuffix("-py3-none-any.whl")
-    module = module_name(package.name)
-    info = f"{stem}.dist-info"
+def _entry_points(
+    package: Package, module: str, commands: Sequence[str]
+) -> tuple[bytes, bytes]:
+    """Generate the Python functions and their matching console scripts together."""
     settings = json.dumps(
         package.runtime.settings(), sort_keys=True, separators=(",", ":")
     )
-    policy = json.dumps(manager.settings(), sort_keys=True, separators=(",", ":"))
+    policy = json.dumps(
+        package.manager.settings(), sort_keys=True, separators=(",", ":")
+    )
     source = (
         "from ._commands import Commands\n"
         "from ._manager import Manager\n"
@@ -145,10 +140,25 @@ def render_manager(package: Package) -> tuple[str, bytes]:
         f"{package.name} = {module}:manage",
         f"{package.name}-clean = {module}:cleanup",
     ]
-    commands = sorted({cmd for sdk in manager.targets.values() for cmd in sdk.commands})
     for i, command in enumerate(commands):
         scripts.append(f"{command} = {module}:run_{i}")
         source += f"\n\ndef run_{i}():\n    return _commands.run({command!r})\n"
+    return source.encode(), ("\n".join(scripts) + "\n").encode()
+
+
+def render_manager(package: Package) -> tuple[str, bytes]:
+    raw = manifest(package)
+    if len(raw) > MIB:
+        raise ValueError("Manager manifest exceeds 1 MiB")
+    if package.readme is None:
+        raise ValueError("A manager requires a README describing first use")
+    manager = package.manager
+    name = wheel_name(package.name, package.wheel_version)
+    stem = name.removesuffix("-py3-none-any.whl")
+    module = module_name(package.name)
+    info = f"{stem}.dist-info"
+    commands = sorted({cmd for sdk in manager.targets.values() for cmd in sdk.commands})
+    source, scripts = _entry_points(package, module, commands)
 
     requirements = "Requires-Dist: ansi-footer==0.8.0\n"
     if any(t.archive.endswith(".tar.zst") for t in manager.targets.values()):
@@ -165,8 +175,8 @@ def render_manager(package: Package) -> tuple[str, bytes]:
         "Description-Content-Type: text/markdown\n\n" + package.readme
     )
     files = {
-        f"{module}/__init__.py": source.encode(),
-        f"{info}/entry_points.txt": ("\n".join(scripts) + "\n").encode(),
+        f"{module}/__init__.py": source,
+        f"{info}/entry_points.txt": scripts,
         f"{info}/METADATA": metadata.encode(),
         f"{info}/WHEEL": (
             "Wheel-Version: 1.0\nGenerator: venv-recipes/5\nRoot-Is-Purelib: true\n"
