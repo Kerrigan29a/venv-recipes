@@ -197,7 +197,7 @@ class ManagerTests(unittest.TestCase):
         with (
             patch("urllib.request.OpenerDirector.open", return_value=response) as net,
             patch(
-                "venv_recipes._download.write_tree",
+                "venv_recipes._sdk_tree.Inventory.write_tree",
                 side_effect=OSError(errno.ENOSPC, "disk full"),
             ),
             self.assertRaisesRegex(OSError, "disk full"),

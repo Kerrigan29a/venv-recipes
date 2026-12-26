@@ -2,6 +2,7 @@
 
 import gzip
 import io
+import json
 import tarfile
 import tempfile
 import unittest
@@ -11,7 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from venv_recipes import BinaryTemplate, GitHubReleases, Manager, SDKTemplate
-from venv_recipes._download import check_installation, install
+from venv_recipes._download import check_installation, install, inventory_receipt
 from venv_recipes._sdk_policy import Target
 from venv_recipes.archives import zstd_module
 from venv_recipes.manager import measure
@@ -21,20 +22,23 @@ SOURCE = GitHubReleases("example/sdk")
 TAG = "linux_x86_64"
 
 
-ExtraFiles = Sequence[tuple[str, bytes | str]]
+ExtraFiles = Sequence[tuple[str, bytes | str | None]]
 
 
 COMMANDS = ("compiler", "formatter")
 
 
 def archive(extra: ExtraFiles = ()) -> bytes:
+    """Bytes hold file contents, strings name link targets and None marks a directory."""
     output = io.BytesIO()
     items = [("root/LICENSE", b"License"), ("root/lib/tool", b"library")]
     items.extend(("root/bin/" + name, b"command") for name in COMMANDS)
     with tarfile.open(fileobj=output, mode="w") as tar:
         for path, data in [*items, *extra]:
             entry = tarfile.TarInfo(path)
-            if isinstance(data, str):
+            if data is None:
+                entry.type = tarfile.DIRTYPE
+            elif isinstance(data, str):
                 entry.type = tarfile.SYMTYPE
                 entry.linkname = data
             else:
@@ -108,6 +112,27 @@ class SDKTests(unittest.TestCase):
         target = self.target(TAG, SDKTemplate(self.path.name, "root", ("missing",)))
         self.reject(target, "Missing executable")
 
+    def test_explicit_directory_can_follow_its_children_only_once(self) -> None:
+        self.reject(
+            self.prepare([("root/lib", None), ("root/LIB", None)]),
+            "Duplicate SDK path",
+        )
+        self.roundtrip(self.prepare([("root/lib", None)]))
+
+    def test_a_link_cannot_be_a_parent_in_either_order(self) -> None:
+        link = ("root/alias", "lib/tool")
+        child = ("root/alias/child", b"file")
+        self.reject(self.prepare([link, child]), "SDK file used as directory")
+        self.reject(self.prepare([child, link]), "Expected SDK directory")
+
+    def test_link_to_a_later_link_becomes_a_regular_file(self) -> None:
+        links = [("root/first", "second"), ("root/second", "lib/tool")]
+        self.roundtrip(self.prepare(links))
+        for name in ("first", "second"):
+            copy = self.destination / "tree" / name
+            self.assertFalse(copy.is_symlink())
+            self.assertEqual(copy.read_bytes(), b"library")
+
     def zip_sdk(self, extra: str | zipfile.ZipInfo | None = None) -> Target:
         self.path = self.root / "sdk.zip"
         with zipfile.ZipFile(self.path, "w", zipfile.ZIP_DEFLATED) as source:
@@ -119,10 +144,40 @@ class SDKTests(unittest.TestCase):
                 source.writestr(extra, b"extra")
         return self.target("win32", SDKTemplate(self.path.name, "root", COMMANDS))
 
+    def assert_tree_digest(self, target: Target, tree: dict[str, str]) -> None:
+        """SDK locks bind the original compact JSON with one mode marker per file."""
+        expected = json.dumps(tree, sort_keys=True, separators=(",", ":"))
+        with self.path.open("rb") as source:
+            receipt = json.loads(inventory_receipt(target, source))
+        self.assertEqual(receipt["tree"], digest(expected.encode()))
+
     def test_windows_sdk(self) -> None:
         target = self.zip_sdk()
         self.assertEqual(target.executables, {name: name + ".exe" for name in COMMANDS})
+        self.assert_tree_digest(
+            target,
+            {
+                "LICENSE": "-" + digest(b"License"),
+                "bin/compiler.exe": "-" + digest(b"MZfixture"),
+                "bin/formatter.exe": "-" + digest(b"MZfixture"),
+            },
+        )
         self.roundtrip(target)
+
+    def test_posix_receipt_preserves_executable_bits_and_normalizes_link_names(
+        self,
+    ) -> None:
+        target = self.prepare([("root/cafe\u0301", "lib/tool")])
+        self.assert_tree_digest(
+            target,
+            {
+                "LICENSE": "-" + digest(b"License"),
+                "lib/tool": "-" + digest(b"library"),
+                "café": "-" + digest(b"library"),
+                "bin/compiler": "x" + digest(b"command"),
+                "bin/formatter": "x" + digest(b"command"),
+            },
+        )
 
     def test_sdk_zip_rejects_special_files_and_unsafe_paths(self) -> None:
         link = zipfile.ZipInfo("root/link")

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import io
 import json
 import os
 import re
@@ -25,11 +24,12 @@ from ._sdk_tree import (
     MAX_SDK,
     MAX_TREE,
     MIB,
-    Reader,
+    FileRecord,
+    Inventory,
     archive_entries,
     bounded,
     copy_hash,
-    write_tree,
+    fingerprint,
 )
 from ._storage import private, redirected
 from ._transfer import Redirects, download
@@ -70,72 +70,6 @@ def receive(
     dest.seek(0)
 
 
-def fingerprint(files: dict[str, str]) -> str:
-    raw = json.dumps(files, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(raw.encode()).hexdigest()
-
-
-class Inventory:
-    """Measure a verified archive, optionally materializing it in a new directory."""
-
-    def __init__(
-        self, root: Path | None, windows: bool, progress: Progress | None = None
-    ) -> None:
-        self.root = root
-        self.windows = windows
-        self.progress = progress
-        self.total = 0
-        self.hashes: dict[str, str] = {}
-        self.sizes: dict[str, int] = {}
-        self.phase = "Extract" if root else "Measure"
-        if progress is not None:
-            progress.update(self.phase, unit="files")
-
-    def add(self, path: str, source: Reader | bytes, executable: bool) -> str:
-        if isinstance(source, bytes):
-            source = io.BytesIO(source)
-        if self.root is None:
-            sha, size = copy_hash(source, None, MAX_TREE - self.total)
-        else:
-            dest = self.root / path
-            dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            with dest.open("xb") as file:
-                sha, size = copy_hash(source, file, MAX_TREE - self.total)
-            dest.chmod(0o700 if executable else 0o600)
-        if executable and not size:
-            raise ValueError("Empty SDK executable")
-        self.total += size
-        self.sizes[path] = size
-        mode = "x" if executable and not self.windows else "-"
-        self.hashes[unicodedata.normalize("NFC", path)] = mode + sha.hex()
-        if self.progress is not None:
-            self.progress.update(
-                self.phase, len(self.hashes), unit="files", file_bytes=self.total
-            )
-        return sha.hex()
-
-    def copy(self, path: str, target: str, executable: bool) -> None:
-        if self.root is None:
-            self.total += self.sizes[target]
-            if self.total > MAX_TREE:
-                raise ValueError("File size limit exceeded")
-            self.hashes[unicodedata.normalize("NFC", path)] = self.hashes[
-                unicodedata.normalize("NFC", target)
-            ]
-            return
-        with (self.root / target).open("rb") as source:
-            self.add(path, source, executable)
-
-    def receipt(self, archive: str, commands: dict[str, str]) -> bytes:
-        doc = {
-            "archive": archive,
-            "commands": commands,
-            "files": len(self.hashes),
-            "tree": fingerprint(self.hashes),
-        }
-        return (json.dumps(doc, sort_keys=True, indent=2) + "\n").encode()
-
-
 def inventory_receipt(
     target: Target,
     archive: IO[bytes],
@@ -143,17 +77,19 @@ def inventory_receipt(
     progress: Progress | None = None,
 ) -> bytes:
     """Apply identical member, license and executable checks with or without a disk tree."""
-    files = Inventory(folder, target.tag.startswith("win"), progress)
+    inventory = Inventory(
+        folder, windows=target.tag.startswith("win"), progress=progress
+    )
     with closing(archive_entries(target.url, archive)) as entries:
         payload = selected_entries(target.layout, entries) if target.layout else entries
-        commands = write_tree(
-            files, payload, target.root, target.executables, files.windows
-        )
-    if progress is not None:
-        progress.update(
-            files.phase, len(files.hashes), unit="files", file_bytes=files.total
-        )
-    return files.receipt(target.sha256, commands)
+        commands = inventory.write_tree(payload, target.root, target.executables)
+    doc = {
+        "archive": target.sha256,
+        "commands": commands,
+        "files": len(inventory.files),
+        "tree": fingerprint(inventory.files, windows=inventory.windows),
+    }
+    return (json.dumps(doc, sort_keys=True, indent=2) + "\n").encode()
 
 
 def check_receipt(raw: bytes, target: Target) -> None:
@@ -333,44 +269,46 @@ def check_installation(
     receipt = _read_receipt(directory, target)
     for name in target.executables:
         _executable(directory, target, name)
-    hashes: dict[str, str] = {}
+    files: dict[str, FileRecord] = {}
     jobs = worker_count(workers)
     checked_bytes = 0
     if progress is not None:
         progress.update(CHECK_FILES, 0, receipt.files, "files")
-    for path, mode, sha_hex, size in ordered_map(
+    for path, record in ordered_map(
         _hash_file, installed_paths(private(directory)), jobs
     ):
         relative = unicodedata.normalize("NFC", path.relative_to(directory).as_posix())
-        if relative in hashes:
+        if relative in files:
             raise ValueError("Duplicate SDK file")
-        can_run = bool(mode & stat.S_IXUSR) and not target.tag.startswith("win")
-        hashes[relative] = ("x" if can_run else "-") + sha_hex
+        files[relative] = record
         if progress is not None:
-            checked_bytes += size
+            checked_bytes += record.size
             progress.update(
                 CHECK_FILES,
-                len(hashes),
+                len(files),
                 receipt.files,
                 "files",
                 file_bytes=checked_bytes,
             )
-    # The full scan already read the commands. Strip the mode marker to
-    # compare their fresh digests with the independent command inventory.
+    # Reuse the fresh command hashes from this scan, never a previous check.
     for name, executable in target.executables.items():
-        if hashes.get(f"bin/{executable}", "")[1:] != receipt.commands[name]:
+        command = files.get(f"bin/{executable}")
+        if command is None or command.sha256 != receipt.commands[name]:
             raise ValueError(f"SDK command changed: {name}")
-    if len(hashes) != receipt.files or fingerprint(hashes) != receipt.tree:
+    if (
+        len(files) != receipt.files
+        or fingerprint(files, windows=target.tag.startswith("win")) != receipt.tree
+    ):
         raise ValueError("SDK files differ from the pinned installation")
 
 
-def _hash_file(item: tuple[Path, int, int]) -> tuple[Path, int, str, int]:
+def _hash_file(item: tuple[Path, int, int]) -> tuple[Path, FileRecord]:
     path, mode, size = item
     with path.open("rb") as stream:
         sha, count = copy_hash(stream, None, size)
     if count != size:
         raise ValueError("SDK file changed during verification")
-    return path, mode, sha.hex(), count
+    return path, FileRecord(sha.hex(), count, bool(mode & stat.S_IXUSR))
 
 
 def installed_paths(directory: Path) -> Generator[tuple[Path, int, int], None, None]:
