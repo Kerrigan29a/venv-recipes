@@ -30,10 +30,7 @@ from venv_recipes._runtime import Launcher
 from venv_recipes._sdk_policy import Target
 from venv_recipes._selection import Selection
 from venv_recipes._storage import install_lock
-from venv_recipes.manager import (
-    measure,
-    save_sdk,
-)
+from venv_recipes.manager import measure, save_sdk
 from venv_recipes.wheel import digest
 
 TAG = "linux_x86_64"
@@ -104,13 +101,23 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(install(target, dest, (CDN,), source, progress), target)
         return dest / "tree"
 
+    def cli(self, *args: str) -> str:
+        with (
+            patch("sys.prefix", str(self.prefix)),
+            patch.object(Manager, "host", return_value=TAG),
+            patch("sys.argv", [PROJECT, *args]),
+            redirect_stdout(io.StringIO()) as stdout,
+        ):
+            self.assertEqual(self.installer.run(), 0)
+        return stdout.getvalue()
+
     def test_first_use_download_and_offline_reuse(self) -> None:
         response = addinfourl(
             io.BytesIO(self.data), Message(), f"https://{CDN}/file", 200
         )
         with patch("urllib.request.build_opener") as network:
             network.return_value.open.return_value = response
-            self.selection.use("1.2.3", Progress(), locked=self.target)
+            self.selection.use(self.target, Progress())
             folder = self.selection.folder(self.target)
             with patch.dict(os.environ, VENV_RECIPES_OFFLINE="1"):
                 self.assertEqual(self.selection.use("1.2.3", Progress()), self.target)
@@ -152,7 +159,7 @@ class ManagerTests(unittest.TestCase):
             patch.dict(os.environ, VENV_RECIPES_OFFLINE="1"),
             self.assertRaisesRegex(ValueError, "offline"),
         ):
-            self.selection.use("1.2.3", Progress(), locked=self.target)
+            self.selection.use(self.target, Progress())
         self.assertFalse(self.partial.exists())
         self.assertIsNone(self.selection.active())
 
@@ -170,7 +177,7 @@ class ManagerTests(unittest.TestCase):
             ),
             self.assertRaises(KeyboardInterrupt),
         ):
-            self.selection.use("1.2.3", Progress(), locked=self.target)
+            self.selection.use(self.target, Progress())
         unpack.assert_not_called()
         self.assertEqual(self.cli("current"), "1.2.4\n")
         self.assertFalse(self.selection.directory("1.2.3").exists())
@@ -180,9 +187,7 @@ class ManagerTests(unittest.TestCase):
         remaining = addinfourl(io.BytesIO(self.data[40:]), second, URL, 206)
         fresh = Selection(self.manager, TAG, self.state)
         with patch("urllib.request.OpenerDirector.open", return_value=remaining) as net:
-            self.assertEqual(
-                fresh.use("1.2.3", Progress(), locked=self.target), self.target
-            )
+            self.assertEqual(fresh.use(self.target, Progress()), self.target)
         self.assertEqual(net.call_args.args[0].get_header("Range"), "bytes=40-")
         self.assertEqual(self.cli("current"), "1.2.3\n")
         self.assertFalse(self.partial.exists())
@@ -197,7 +202,7 @@ class ManagerTests(unittest.TestCase):
             ),
             self.assertRaisesRegex(OSError, "disk full"),
         ):
-            self.selection.use("1.2.3", Progress(), locked=self.target)
+            self.selection.use(self.target, Progress())
         net.assert_called_once()
         self.assertEqual(self.partial.read_bytes(), self.data)
         self.assertFalse((self.state / "active").exists())
@@ -211,12 +216,10 @@ class ManagerTests(unittest.TestCase):
                 patch("venv_recipes._download.archive_entries") as unpack,
                 self.assertRaisesRegex(ValueError, "offline"),
             ):
-                self.selection.use("1.2.3", Progress(), locked=self.target)
+                self.selection.use(self.target, Progress())
             unpack.assert_not_called()
             self.partial.write_bytes(self.data)
-            self.assertEqual(
-                self.selection.use("1.2.3", Progress(), locked=self.target), self.target
-            )
+            self.assertEqual(self.selection.use(self.target, Progress()), self.target)
         network.assert_not_called()
         self.assertFalse(self.partial.exists())
         self.assertEqual(self.selection.current(), self.target)
@@ -226,12 +229,12 @@ class ManagerTests(unittest.TestCase):
         with patch("urllib.request.build_opener") as network:
             os.link(self.file, self.partial)
             with self.assertRaisesRegex(ValueError, "private partial"):
-                self.selection.use("1.2.3", Progress(), locked=self.target)
+                self.selection.use(self.target, Progress())
             if os.name != "nt":
                 self.partial.unlink()
                 self.partial.symlink_to(self.file)
                 with self.assertRaisesRegex(ValueError, "redirected"):
-                    self.selection.use("1.2.3", Progress(), locked=self.target)
+                    self.selection.use(self.target, Progress())
         network.assert_not_called()
         self.assertEqual(self.file.read_bytes(), self.data)
 
@@ -358,15 +361,28 @@ class ManagerTests(unittest.TestCase):
         sdk = self.selection.versions
         sdk.mkdir(parents=True)
         with install_lock(self.state), self.assertRaisesRegex(ValueError, "lock"):
-            self.selection.use(
-                "1.2.3", Progress(), locked=self.target, archive=self.file
-            )
+            self.selection.use(self.target, Progress(), archive=self.file)
         sdk.rmdir()
         sdk.symlink_to(self.root, target_is_directory=True)
         with self.assertRaisesRegex(ValueError, "redirected"):
-            self.selection.use(
-                "1.2.3", Progress(), locked=self.target, archive=self.file
-            )
+            self.selection.use(self.target, Progress(), archive=self.file)
+
+    def test_help_and_cleanup_do_not_require_a_supported_host(self) -> None:
+        with (
+            patch("sys.prefix", str(self.prefix)),
+            patch.object(Manager, "host", side_effect=AssertionError),
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            with (
+                patch("sys.argv", [PROJECT, "--help"]),
+                self.assertRaises(SystemExit) as exit_code,
+            ):
+                self.installer.run()
+            self.assertEqual(exit_code.exception.code, 0)
+            with patch("sys.argv", [PROJECT, "clean"]):
+                self.assertEqual(self.installer.run(), 0)
+            self.assertIn("0 B selected", output.getvalue())
+        self.assertFalse(self.state.exists())
 
     def test_venv_info_check_and_strict_execution(self) -> None:
         with (
@@ -443,16 +459,6 @@ class ManagerTests(unittest.TestCase):
         folder = self.extract(target, windows)
         check_installation(folder, target)
 
-    def cli(self, *args: str) -> str:
-        with (
-            patch("sys.prefix", str(self.prefix)),
-            patch.object(Manager, "host", return_value=TAG),
-            patch("sys.argv", [PROJECT, *args]),
-            redirect_stdout(io.StringIO()) as stdout,
-        ):
-            self.assertEqual(self.installer.run(), 0)
-        return stdout.getvalue()
-
     def test_select_latest_on_first_use_then_keep_it_offline(self) -> None:
         progress = Progress()
         release = Release("2.0.0", False, {"demo.tar.gz": self.sha})
@@ -524,7 +530,7 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(selection.installed(), [])
 
     def test_another_installer_won_the_first_launch_race(self) -> None:
-        self.selection.use("1.2.3", Progress(), locked=self.target, archive=self.file)
+        self.selection.use(self.target, Progress(), archive=self.file)
         tree = self.selection.folder(self.target)
         for path, strict in (("lib/runtime", "1"), ("bin/tool", "0")):
             with (
@@ -554,7 +560,7 @@ class ManagerTests(unittest.TestCase):
             stable = self.cli("list")
             self.assertNotIn("rc1", stable)
             self.assertIn("2.1.0\tlatest stable", stable)
-            self.assertIn("1.0.0\trequires --sha256", stable)
+            self.assertIn("1.0.0\tno archive digest in metadata", stable)
             self.assertIn("2.0.0\tno archive", stable)
             self.assertIn("3.0.0-rc1\tprerelease", self.cli("list", "--all"))
             self.assertFalse(self.state.exists())
@@ -578,6 +584,40 @@ class ManagerTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "upstream"):
                 self.cli("use", "stable")
         self.assertEqual(self.cli("current"), "1.2.3\n")
+
+    def test_selecting_a_cached_version_checks_more_than_the_executable(self) -> None:
+        for version in ("1.2.3", "1.2.4"):
+            self.cli("use", version, "--archive", str(self.file), "--sha256", self.sha)
+        (self.selection.folder(self.target) / "lib/runtime").write_bytes(b"edited")
+        with patch("urllib.request.build_opener", side_effect=AssertionError):
+            with self.assertRaisesRegex(SystemExit, "SDK files"):
+                self.cli("use", "1.2.3")
+            self.assertEqual(self.cli("current"), "1.2.4\n")
+
+    def test_a_lock_already_provides_the_pin(self) -> None:
+        lock = self.root / "sdk.lock"
+        lock.write_text(json.dumps(self.target.lock()))
+        with (
+            patch("urllib.request.build_opener", side_effect=AssertionError),
+            self.assertRaisesRegex(SystemExit, "supplies both"),
+        ):
+            self.cli("use", "--lock", str(lock), "--sha256", self.sha)
+        self.assertFalse(self.state.exists())
+
+    def test_only_stable_refreshes_metadata_for_an_installed_version(self) -> None:
+        lock = self.root / "approved.lock"
+        lock.write_text(json.dumps(self.target.lock()))
+        release = Release("1.2.3", False, {"demo.tar.gz": self.sha})
+        with (
+            patch.object(GitHubReleases, "resolve", return_value=release) as resolve,
+            patch("urllib.request.build_opener", side_effect=AssertionError),
+        ):
+            self.cli("use", "1.2.3", "--archive", str(self.file), "--sha256", self.sha)
+            self.cli("use", "1.2.3")
+            self.cli("use", "--lock", str(lock))
+            resolve.assert_not_called()
+            self.assertEqual(self.cli("use", "stable"), "1.2.3\n")
+            resolve.assert_called_once_with("stable")
 
     def test_locked_install_and_offline_rollback(self) -> None:
         lock = self.root / "sdk.lock"
@@ -707,6 +747,32 @@ class ManagerTests(unittest.TestCase):
         changed = replace(self.target, receipt_sha256=digest(path.read_bytes()))
         with self.assertRaisesRegex(ValueError, "command changed"):
             check_installation(folder, changed)
+
+    def test_list_does_not_require_a_pin_when_a_checksum_list_can_supply_it(
+        self,
+    ) -> None:
+        source = replace(SOURCE, checksums="sums.txt")
+        self.installer = Commands(self.launcher, replace(self.manager, source=source))
+        sums = f"{self.sha}  demo.tar.gz\n".encode()
+        release = Release(
+            "1.2.3", False, {"demo.tar.gz": None, "sums.txt": digest(sums)}
+        )
+        response = addinfourl(
+            io.BytesIO(sums), Message(), source.asset_url("1.2.3", "sums.txt"), 200
+        )
+        with (
+            patch.object(GitHubReleases, "_metadata_for", return_value=release),
+            patch.object(GitHubReleases, "releases", return_value=[release]),
+            patch("urllib.request.OpenerDirector.open", return_value=response) as get,
+        ):
+            listing = self.cli("list")
+            get.assert_not_called()
+            self.assertIn("1.2.3", listing)
+            self.assertNotIn("requires --sha256", listing)
+            self.assertEqual(
+                self.cli("use", "1.2.3", "--archive", str(self.file)), "1.2.3\n"
+            )
+            get.assert_called_once()
 
     def test_listing_ignores_a_checksum_outage_but_installation_fails(self) -> None:
         manager = replace(self.manager, source=replace(SOURCE, checksums="sums.txt"))

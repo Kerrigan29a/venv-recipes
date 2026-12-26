@@ -66,87 +66,94 @@ class Selection:
             if not path.name.startswith(".")
         )
 
-    def _activate(self, target: Target) -> None:
+    def _verify_and_select(self, target: Target, progress: Progress) -> Target:
+        """Under the install lock, check the entire SDK before switching versions."""
+        check_installation(self.folder(target), target, progress=progress)
         path = private(self.root / "active")
         with tempfile.TemporaryDirectory(dir=self.root, prefix=".select-") as work:
             pending = Path(work) / "active"
             pending.write_bytes((target.version + "\n").encode("ascii"))
             pending.replace(path)
+        progress.selected = True
+        return target
+
+    def _install_and_select(
+        self,
+        target: Target,
+        progress: Progress,
+        *,
+        archive: Path | None = None,
+        origin: str = "upstream",
+    ) -> Target:
+        progress.install(target.version, origin)
+        measured = install(
+            target,
+            self.directory(target.version),
+            self.manager.redirect_hosts,
+            archive,
+            progress,
+            cache=self.root / "cache" / "downloads",
+        )
+        progress.extracted()
+        return self._verify_and_select(measured, progress)
 
     def use(
         self,
-        selector: str,
+        request: str | Target,
         progress: Progress,
         *,
         archive: Path | None = None,
         expected: str | None = None,
-        locked: Target | None = None,
-        launch: str | None = None,
     ) -> Target:
-        """Keep the previous selection until the new SDK passes verification."""
-        if locked is not None and (locked.version != selector or expected is not None):
-            raise ValueError("An SDK lock supplies both the version and the SHA-256")
-        if selector != "stable":
-            exact_version(selector)
-        if expected is not None:
-            sha256(expected)
+        """Explicitly select stable, an exact version or an approved SDK lock."""
+        if isinstance(request, Target):
+            if expected is not None:
+                raise ValueError(
+                    "An SDK lock supplies both the version and the SHA-256"
+                )
+            lock = request
+            version = exact_version(lock.version)
+            origin = "the lock"
+        else:
+            lock = None
+            version = request if request == "stable" else exact_version(request)
+            if expected is not None:
+                sha256(expected)
+            origin = "the supplied hash" if expected else "upstream"
+
         with install_lock(self.root):
             self.versions.mkdir(mode=0o700, parents=True, exist_ok=True)
-            if launch is not None:
-                # Another process may have selected a version since launch_target.
-                active = self.active()
-                if active is not None:
-                    return self._checked_launch(self.read(active), launch, progress)
-                if self.installed():
-                    raise ValueError(
-                        "Missing SDK selector. Choose an installed version with use VERSION."
-                    )
-            # An exact, installed version can be selected without a network request.
-            proposed = locked
-            if selector == "stable":
-                proposed = self._resolve(selector, expected, progress)
-                selector = proposed.version
-            path = self.directory(selector)
-            if path.exists():
+            # Resolve stable once. An installed exact version must work offline.
+            latest = None
+            if version == "stable":
+                latest = self._resolve("stable", expected, progress)
+                version = latest.version
+
+            if self.directory(version).exists():
                 if archive is not None:
                     raise ValueError("SDK already installed. Use check to verify it.")
-                target = self.read(selector)
-                if expected is not None and target.sha256 != expected:
+                installed = self.read(version)
+                if expected is not None and installed.sha256 != expected:
                     raise ValueError("Expected and installed archive SHA-256 disagree")
-                if proposed is not None and (
-                    proposed.sha256 != target.sha256
-                    or (locked is not None and locked != target)
-                ):
+                if lock is not None and installed != lock:
                     raise ValueError(
-                        "The installed SDK differs from the requested lock or upstream SHA-256"
+                        "The installed SDK differs from the requested lock"
                     )
-            else:
-                if proposed is None:
-                    if archive is not None and expected is not None:
-                        proposed = self.manager.target(self.tag, selector, expected)
-                    else:
-                        proposed = self._resolve(selector, expected, progress)
-                if launch is not None and launch not in proposed.executables:
-                    raise ValueError(f"{launch} is unavailable for SDK {selector}")
-                origin = (
-                    "the lock"
-                    if locked
-                    else ("the supplied hash" if expected else "upstream")
-                )
-                progress.install(proposed.version, origin)
-                target = install(
-                    proposed,
-                    path,
-                    self.manager.redirect_hosts,
-                    archive,
-                    progress,
-                    cache=self.root / "cache" / "downloads",
-                )
-                progress.extracted()
-            check_installation(self.folder(target), target, progress=progress)
-            self._activate(target)
-            progress.selected = True
-            return target
+                if latest is not None and installed.sha256 != latest.sha256:
+                    raise ValueError(
+                        "The installed SDK differs from the upstream SHA-256"
+                    )
+                return self._verify_and_select(installed, progress)
+
+            target = lock or latest
+            if target is None:
+                if archive is not None and expected is not None:
+                    target = self.manager.target(self.tag, version, expected)
+                else:
+                    target = self._resolve(version, expected, progress)
+            return self._install_and_select(
+                target, progress, archive=archive, origin=origin
+            )
 
     def _resolve(
         self, selector: str, expected: str | None, progress: Progress
@@ -159,9 +166,23 @@ class Selection:
         if command not in self.manager.targets[self.tag].commands:
             raise ValueError(f"{command} is unavailable for {self.tag}")
         version = self.active()
-        if version is None:
-            return self.use("stable", progress, launch=command)
-        return self._checked_launch(self.read(version), command, progress)
+        if version is not None:
+            return self._checked_launch(self.read(version), command, progress)
+
+        with install_lock(self.root):
+            self.versions.mkdir(mode=0o700, parents=True, exist_ok=True)
+            # Another process may have selected a version before we got the lock.
+            version = self.active()
+            if version is not None:
+                return self._checked_launch(self.read(version), command, progress)
+            if self.installed():
+                raise ValueError(
+                    "Missing SDK selector. Choose an installed version with use VERSION."
+                )
+            target = self._resolve("stable", None, progress)
+            if command not in target.executables:
+                raise ValueError(f"{command} is unavailable for SDK {target.version}")
+            return self._install_and_select(target, progress)
 
     def _checked_launch(
         self, target: Target, command: str, progress: Progress
@@ -204,31 +225,3 @@ class Selection:
             print(path)
             if apply:
                 shutil.rmtree(path)
-
-    def list_versions(self, installed: bool, all_releases: bool) -> None:
-        selected = self.active()
-        cached = self.installed()
-        if installed:
-            for version in cached:
-                print(version, "*" if version == selected else "")
-            return
-        latest = self.manager.source.latest_version()
-        for release in self.manager.source.releases():
-            if release.prerelease and not all_releases:
-                continue
-            version = release.version
-            name = self.manager.filename(self.tag, version)
-            flags = []
-            if release.prerelease:
-                flags.append("prerelease")
-            elif version == latest:
-                flags.append("latest stable")
-            if version == selected:
-                flags.append("active")
-            elif version in cached:
-                flags.append("installed")
-            if name not in release.assets:
-                flags.append("no archive for this host")
-            elif release.assets[name] is None:
-                flags.append("requires --sha256")
-            print(version, *flags, sep="\t")

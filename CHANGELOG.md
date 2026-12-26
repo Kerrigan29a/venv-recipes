@@ -22,6 +22,8 @@ their own upstream versions.
 
 - Cleanup now shares the installation lock, even while the first install
   is still creating its private directory.
+- `list` reports a missing archive digest in the release metadata. A separate
+  checksum list may still supply it when you run `info` or `use`.
 - `check` reports an invalid SDK receipt when the file count is missing.
 - Editing a returned JSON release or exported settings leaves later
   lookups and recipe exports unchanged.
