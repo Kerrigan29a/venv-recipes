@@ -6,7 +6,6 @@ import argparse
 import json
 import os
 import shutil
-import stat
 import sys
 from contextlib import nullcontext
 from dataclasses import dataclass
@@ -14,42 +13,39 @@ from importlib import import_module
 from pathlib import Path
 from types import ModuleType
 
-from ._download import install_lock
-from ._storage import display, private_report, report_files, report_path
+from ._storage import (
+    display,
+    install_lock,
+    make_writable,
+    preview_private_cleanup,
+    report_files,
+    report_path,
+    state_path,
+)
 
 
-def state_path(prefix: Path, name: str) -> Path:
-    if not (prefix / "pyvenv.cfg").is_file():
-        raise SystemExit(
-            "Local state requires an installation in a virtual environment"
+def _cleanup_parser(
+    prog: str | None, *, project_cleanup: bool
+) -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog=prog,
+        description="Report storage and preview cleanup offline. Stop the tool first.",
+        allow_abbrev=False,
+    )
+    parser.add_argument(
+        "--apply", action="store_true", help="Delete only items marked for removal"
+    )
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        "--all",
+        action="store_true",
+        help="Include local settings, accounts, installed tools and inventories",
+    )
+    if project_cleanup:
+        group.add_argument(
+            "--project", type=Path, help="Review recorded outputs for this project"
         )
-    root = prefix / "var" / "venv-recipes" / name
-    if root.resolve() != root:
-        raise SystemExit("Refusing a redirected state directory")
-    return root
-
-
-def make_writable(root: Path) -> None:
-    """Prepare a private cache for removal without changing redirected paths."""
-    for parent, directories, files in os.walk(root, followlinks=False):
-        directory = Path(parent)
-        # Older Windows interpreters can walk through a directory junction.
-        if directory.resolve() != directory:
-            directories.clear()
-            continue
-        directory.chmod(0o700)
-        if os.name == "nt":
-            # Windows also requires clearing the read-only flag on files.
-            for name in files:
-                path = directory / name
-                info = path.lstat()
-                if (
-                    stat.S_ISREG(info.st_mode)
-                    and not info.st_mode & stat.S_IWRITE
-                    and info.st_nlink == 1
-                    and path.resolve() == path
-                ):
-                    path.chmod(stat.S_IREAD | stat.S_IWRITE)
+    return parser
 
 
 @dataclass(frozen=True)
@@ -106,62 +102,58 @@ class Launcher:
             pass
 
     def clean(self, argv: list[str] | None = None) -> None:
-        parser = argparse.ArgumentParser(
-            prog=f"{self.name} clean" if argv is not None else None,
-            description="Report storage and preview cleanup offline. Stop the tool first.",
-            allow_abbrev=False,
-        )
-        parser.add_argument(
-            "--apply", action="store_true", help="Delete only items marked for removal"
-        )
-        group = parser.add_mutually_exclusive_group()
-        group.add_argument(
-            "--all",
-            action="store_true",
-            help="Include local settings, accounts, installed tools and inventories",
-        )
         plugin = self.plugin()
         clean_project = getattr(plugin, "clean_project", None)
-        if clean_project is not None:
-            group.add_argument(
-                "--project", type=Path, help="Review recorded outputs for this project"
-            )
+        parser = _cleanup_parser(
+            f"{self.name} clean" if argv is not None else None,
+            project_cleanup=clean_project is not None,
+        )
         args = parser.parse_args(argv)
         root = state_path(Path(sys.prefix).resolve(), self.name)
         if not args.apply:
             print("Preview only. Use --apply to delete.")
         try:
-            with install_lock(root) if args.apply and root.exists() else nullcontext():
-                project = None
+            # The first installer acquires the lock before it creates root.
+            with install_lock(root) if args.apply else nullcontext():
                 if clean_project is not None and args.project is not None:
                     project = args.project.resolve(strict=True)
                     if not project.is_dir():
                         parser.error("--project requires a directory")
                     clean_project(root, project, args.apply)
-                    paths = []
-                else:
-                    paths = private_report(root, args.all, args.apply)
-                    if args.all and paths:
-                        print(
-                            "Full cleanup removes the records used for external reports."
-                        )
-                    report_files(root)
-                project_paths = getattr(plugin, "project_paths", None)
-                if project_paths is not None:
-                    for external in project_paths(root, project):
-                        report_path(external, project=True)
-                if (root / "system-used").exists():
-                    print(
-                        "Manual review (size unknown)  VENV_RECIPES_USE_SYSTEM=1 "
-                        "was used. Check the tool's normal settings and caches."
+                    self._report_external(root, plugin, project)
+                    return
+
+                plan = preview_private_cleanup(root, everything=args.all)
+                if args.apply and plan.incomplete:
+                    raise ValueError(
+                        "Cannot safely inspect all selected paths. Nothing removed."
                     )
-                if self.cleanup_notice:
-                    print(self.cleanup_notice)
-                if args.apply:
-                    for path in paths:
-                        if self.writable_directories:
-                            make_writable(path)
-                        shutil.rmtree(path)
-                        print(f"Removed  {display(path)}")
+                if args.all and plan.targets:
+                    print("Full cleanup removes the records used for external reports.")
+                self._report_external(root, plugin)
+                if not args.apply:
+                    return
+                for path in plan.targets:
+                    if self.writable_directories:
+                        make_writable(path)
+                    shutil.rmtree(path)
+                    print(f"Removed  {display(path)}")
         except (OSError, ValueError) as error:
             raise SystemExit(f"{self.name} clean: {error}") from error
+
+    def _report_external(
+        self, root: Path, plugin: ModuleType | None, project: Path | None = None
+    ) -> None:
+        if project is None:
+            report_files(root)
+        project_paths = getattr(plugin, "project_paths", None)
+        if project_paths is not None:
+            for external in project_paths(root, project):
+                report_path(external, project=True)
+        if (root / "system-used").exists():
+            print(
+                "Manual review (size unknown)  VENV_RECIPES_USE_SYSTEM=1 "
+                "was used. Check the tool's normal settings and caches."
+            )
+        if self.cleanup_notice:
+            print(self.cleanup_notice)

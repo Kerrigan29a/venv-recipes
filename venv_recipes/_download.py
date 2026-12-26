@@ -12,7 +12,6 @@ import tempfile
 import unicodedata
 from contextlib import closing, contextmanager
 from dataclasses import replace
-from importlib import import_module
 from pathlib import Path
 from typing import IO, Generator
 from urllib.parse import urlsplit
@@ -32,7 +31,7 @@ from ._sdk_tree import (
     copy_hash,
     write_tree,
 )
-from ._storage import private
+from ._storage import private, redirected
 from ._transfer import Redirects, download
 from .archives import tar_reader
 
@@ -160,27 +159,6 @@ def inventory_receipt(
 def check_receipt(raw: bytes, target: Target) -> None:
     if hashlib.sha256(raw).hexdigest() != target.receipt_sha256:
         raise ValueError("SDK receipt differs from the pinned installation")
-
-
-@contextmanager
-def install_lock(root: Path) -> Generator[None, None, None]:
-    """Keep the per-manager lock outside the tree that clean can remove on Windows."""
-    path = private(root.with_name(f".{root.name}.lock"))
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with path.open("a+b") as lock:
-        try:
-            if os.name == "nt":
-                api = import_module("msvcrt")
-                lock.seek(0)
-                api.locking(lock.fileno(), api.LK_NBLCK, 1)
-            else:
-                api = import_module("fcntl")
-                api.flock(lock.fileno(), api.LOCK_EX | api.LOCK_NB)
-        except OSError as exc:
-            raise ValueError(
-                "Cannot lock the SDK. Wait for installation or cleanup to finish."
-            ) from exc
-        yield
 
 
 @contextmanager
@@ -371,10 +349,7 @@ def installed_paths(directory: Path) -> Generator[tuple[Path, int, int], None, N
         with os.scandir(remaining.pop()) as children:
             for entry in children:
                 info = entry.stat(follow_symlinks=False)
-                if stat.S_ISLNK(info.st_mode) or (
-                    getattr(info, "st_file_attributes", 0)
-                    & stat.FILE_ATTRIBUTE_REPARSE_POINT
-                ):
+                if redirected(info):
                     raise ValueError(f"Refusing a redirected SDK path: {entry.path}")
                 if stat.S_ISDIR(info.st_mode):
                     remaining.append(Path(entry.path))

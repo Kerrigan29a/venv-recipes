@@ -11,7 +11,8 @@ from unittest.mock import patch
 from recipes.lean import plugin
 from recipes.lean.plugin import clean_project, lake_entries, ledger, run
 from venv_recipes import GitHubReleases, SDKTemplate
-from venv_recipes._runtime import Launcher, state_path
+from venv_recipes._runtime import Launcher
+from venv_recipes._storage import state_path
 from venv_recipes.loader import load
 
 

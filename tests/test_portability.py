@@ -18,7 +18,7 @@ from venv_recipes import (
     Runtime,
     SDKTemplate,
 )
-from venv_recipes._download import install_lock
+from venv_recipes._storage import install_lock
 from venv_recipes.integrity import audit, snapshot
 from venv_recipes.manager import render_manager
 from venv_recipes.wheel import digest

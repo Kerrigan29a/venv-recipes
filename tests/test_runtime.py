@@ -11,7 +11,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from venv_recipes import BinaryTemplate, GitHubReleases, Manager, Package, Runtime
-from venv_recipes._runtime import Launcher, make_writable, state_path
+from venv_recipes._runtime import Launcher
+from venv_recipes._storage import install_lock, make_writable, state_path
 from venv_recipes.manager import render_manager
 
 POLICY = Runtime(
@@ -65,6 +66,20 @@ class RuntimeTests(unittest.TestCase):
         self.assertFalse(self.root.exists())
         self.assertTrue(self.prefix.exists())
 
+    def test_cleanup_respects_the_lock_before_the_first_install_creates_state(
+        self,
+    ) -> None:
+        with install_lock(self.root):
+            self.assertFalse(self.root.exists())
+            self.assertIn("0 B selected", self.clean())
+            for args in (("--apply",), ("--all", "--apply")):
+                with (
+                    self.subTest(args=args),
+                    self.assertRaisesRegex(SystemExit, "lock"),
+                ):
+                    self.clean(*args)
+            self.assertFalse(self.root.exists())
+
     def test_refuse_redirected_paths(self) -> None:
         outside = self.prefix.parent / "other"
         outside.mkdir()
@@ -98,7 +113,7 @@ class RuntimeTests(unittest.TestCase):
         private.chmod(0o400)
         branches = ["child"]
         # Simulate a Windows walk that enters a junction despite followlinks=False.
-        with patch("venv_recipes._runtime.os") as system:
+        with patch("venv_recipes._storage.os") as system:
             system.name = "nt"
             system.walk.return_value = [
                 (str(cache), ["link"], ["private", "shared"]),

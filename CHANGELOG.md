@@ -20,8 +20,8 @@ their own upstream versions.
 
 ### Fixed
 
-- Cleanup now shares the installation lock. An active install prevents
-  cleanup from removing its partial archive.
+- Cleanup now shares the installation lock, even while the first install
+  is still creating its private directory.
 - Editing a returned JSON release or exported settings leaves later
   lookups and recipe exports unchanged.
 - Lake leaves previously inaccessible and shared project files alone

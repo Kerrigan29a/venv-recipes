@@ -13,8 +13,15 @@ from typing import ContextManager, Iterator
 from unittest.mock import patch
 
 from venv_recipes import Runtime
-from venv_recipes._runtime import Launcher, state_path
-from venv_recipes._storage import Usage, display, measure, observe_files, report_path
+from venv_recipes._runtime import Launcher
+from venv_recipes._storage import (
+    Usage,
+    display,
+    measure,
+    observe_files,
+    report_path,
+    state_path,
+)
 
 
 def link_directory(link: Path, target: Path) -> None:
@@ -106,6 +113,8 @@ class StorageTests(unittest.TestCase):
     def test_incomplete_measurement_is_never_reported_as_empty(self) -> None:
         cache = self.root / "cache"
         (cache / "payload").write_text("data")
+        temporary = self.root / "tmp" / "partial"
+        temporary.touch()
         original = os.scandir
 
         def denied(path: Path) -> ContextManager[Iterator[os.DirEntry[str]]]:
@@ -118,7 +127,26 @@ class StorageTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "Nothing removed"):
                 self.clean("--apply")
         self.assertTrue((cache / "payload").exists())
+        self.assertTrue(temporary.exists())
         self.assertIn("incomplete", str(Usage(4, incomplete=True)))
+
+    def test_incomplete_kept_directory_only_blocks_full_cleanup(self) -> None:
+        settings = self.root / "config"
+        scratch = self.root / "cache" / "scratch"
+        scratch.write_bytes(b"abc")
+
+        def partial(path: Path, device: int) -> Usage:
+            if path == settings:
+                return Usage(incomplete=True)
+            return measure(path, device)
+
+        with patch("venv_recipes._storage.measure", side_effect=partial):
+            with self.assertRaisesRegex(SystemExit, "Nothing removed"):
+                self.clean("--all", "--apply")
+            self.assertTrue(scratch.exists())
+            self.assertIn("3 B selected, size unknown kept", self.clean("--apply"))
+            self.assertFalse(scratch.exists())
+            self.assertTrue(settings.is_dir())
 
     def test_report_changed_files_only_and_recheck_current_sizes(self) -> None:
         unchanged = self.work / "unchanged"

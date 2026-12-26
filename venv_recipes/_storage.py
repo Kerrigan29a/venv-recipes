@@ -1,4 +1,4 @@
-"""Account for regular files without following links or crossing filesystems."""
+"""Protect private storage and report disk usage without following links."""
 
 from __future__ import annotations
 
@@ -9,17 +9,51 @@ import stat
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Generator, Iterable
+from contextlib import contextmanager
 from dataclasses import dataclass
+from importlib import import_module
 from pathlib import Path
 
 from ._progress import size
+
+
+def state_path(prefix: Path, name: str) -> Path:
+    if not (prefix / "pyvenv.cfg").is_file():
+        raise SystemExit(
+            "Local state requires an installation in a virtual environment"
+        )
+    root = prefix / "var" / "venv-recipes" / name
+    if root.resolve() != root:
+        raise SystemExit("Refusing a redirected state directory")
+    return root
 
 
 def private(path: Path) -> Path:
     if path.resolve() != path or path.is_symlink():
         raise ValueError(f"Refusing a redirected SDK path: {path}")
     return path
+
+
+@contextmanager
+def install_lock(root: Path) -> Generator[None, None, None]:
+    """Keep the per-manager lock outside the tree that clean can remove on Windows."""
+    path = private(root.with_name(f".{root.name}.lock"))
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with path.open("a+b") as lock:
+        try:
+            if os.name == "nt":
+                api = import_module("msvcrt")
+                lock.seek(0)
+                api.locking(lock.fileno(), api.LK_NBLCK, 1)
+            else:
+                api = import_module("fcntl")
+                api.flock(lock.fileno(), api.LOCK_EX | api.LOCK_NB)
+        except OSError as exc:
+            raise ValueError(
+                "Cannot lock the SDK. Wait for installation or cleanup to finish."
+            ) from exc
+        yield
 
 
 def display(path: Path) -> str:
@@ -81,8 +115,16 @@ def measure(path: Path, device: int) -> Usage:
     return result
 
 
-def private_report(root: Path, everything: bool, apply: bool) -> list[Path]:
-    """Plan all deletions before changing anything, including both cache roots."""
+@dataclass(frozen=True)
+class CleanupPlan:
+    """Incomplete scans block removal only for paths selected by this command."""
+
+    targets: tuple[Path, ...]
+    incomplete: bool
+
+
+def preview_private_cleanup(root: Path, *, everything: bool) -> CleanupPlan:
+    """Report usage and return the selected roots, including any scan uncertainty."""
     selected = Usage()
     kept = Usage()
     files = Usage()
@@ -112,9 +154,30 @@ def private_report(root: Path, everything: bool, apply: bool) -> list[Path]:
         if everything:
             targets.append(root)
     print(f"Logical size  {selected} selected, {kept} kept")
-    if apply and selected.incomplete:
-        raise ValueError("Cannot safely inspect all selected paths. Nothing removed.")
-    return targets
+    return CleanupPlan(tuple(targets), selected.incomplete)
+
+
+def make_writable(root: Path) -> None:
+    """Prepare a private cache for removal without changing redirected paths."""
+    for parent, directories, files in os.walk(root, followlinks=False):
+        directory = Path(parent)
+        # Older Windows interpreters can walk through a directory junction.
+        if directory.resolve() != directory:
+            directories.clear()
+            continue
+        directory.chmod(0o700)
+        if os.name == "nt":
+            # Windows also requires clearing the read-only flag on files.
+            for name in files:
+                path = directory / name
+                info = path.lstat()
+                if (
+                    stat.S_ISREG(info.st_mode)
+                    and not info.st_mode & stat.S_IWRITE
+                    and info.st_nlink == 1
+                    and path.resolve() == path
+                ):
+                    path.chmod(stat.S_IREAD | stat.S_IWRITE)
 
 
 def _record(root: Path, path: Path) -> Path:

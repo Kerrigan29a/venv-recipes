@@ -24,13 +24,13 @@ from venv_recipes._download import (
     RECEIPT,
     check_installation,
     install,
-    install_lock,
 )
 from venv_recipes._progress import Progress
 from venv_recipes._releases import Release
 from venv_recipes._runtime import Launcher
 from venv_recipes._sdk_policy import Target
 from venv_recipes._selection import Selection
+from venv_recipes._storage import install_lock
 from venv_recipes._transfer import Redirects
 from venv_recipes.manager import (
     measure,
