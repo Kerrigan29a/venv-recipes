@@ -53,7 +53,7 @@ class WheelTests(unittest.TestCase):
             info = z.read(prefix + "METADATA").decode()
             self.assertIn("Project-URL: Upstream releases, " + SOURCE.url, info)
             self.assertEqual(info.count("Requires-Dist:"), 1)
-            self.assertIn("Requires-Dist: ansi-footer==0.8.0\n", info)
+            self.assertIn("Requires-Dist: ansi-footer==0.9.0\n", info)
             self.assertIn("Root-Is-Purelib: true", z.read(prefix + "WHEEL").decode())
             scripts = z.read(prefix + "entry_points.txt").decode()
             for name in ("tool", "other", PROJECT + "-clean", PROJECT):

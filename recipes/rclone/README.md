@@ -138,7 +138,7 @@ Check that this version is available on [TestPyPI](https://test.pypi.org/project
 ```bash
 uv venv .venv
 source .venv/bin/activate
-uv --no-config pip install --only-binary=:all: ansi-footer==0.8.0
+uv --no-config pip install --only-binary=:all: ansi-footer==0.9.0
 uv --no-config pip install --default-index https://test.pypi.org/simple/ --only-binary=:all: --no-deps venv-rclone==0.4.1
 rclone version
 ```
