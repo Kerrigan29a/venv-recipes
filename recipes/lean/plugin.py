@@ -23,6 +23,7 @@ def _link(info: os.stat_result) -> bool:
 
 
 def _stamp(info: os.stat_result) -> list[int]:
+    """Record identity for directories. Files also carry size and timestamps."""
     stamp = [info.st_dev, info.st_ino]
     if stat.S_ISREG(info.st_mode):
         stamp.extend([info.st_size, info.st_mtime_ns, info.st_ctime_ns])
@@ -122,29 +123,32 @@ def _save(path: Path, project: Path, entries: Entries) -> None:
     os.replace(out.name, path)
 
 
+def _recorded_projects(root: Path) -> Iterator[Path]:
+    for record in sorted(root.glob("lake-*.json")):
+        try:
+            location, _ = read_ledger(record)
+        except (OSError, ValueError, RecursionError):
+            print(
+                f"Manual review  size unknown  Invalid Lake inventory {str(record)!r}"
+            )
+            continue
+        if location is None:
+            print(
+                "Manual review  size unknown  Older Lake inventory. "
+                "Run venv-lean4 clean --project DIR in the original project."
+            )
+        else:
+            yield location
+
+
 def project_paths(root: Path, project: Path | None) -> Iterator[Path]:
     """Report shared locations without making them eligible for deletion."""
-    if project is None:
-        for record in sorted(root.glob("lake-*.json")):
-            try:
-                location, _ = read_ledger(record)
-            except (OSError, ValueError, RecursionError):
-                print(
-                    f"Manual review  size unknown  Invalid Lake inventory {str(record)!r}"
-                )
-                continue
-            if location is None:
-                print(
-                    "Manual review  size unknown  Older Lake inventory. "
-                    "Run venv-lean4 clean --project DIR in the original project."
-                )
-            else:
-                yield from project_paths(root, location)
-    else:
-        yield project / ".lake" / "build"
-        yield project / ".lake" / "config"
-        yield project / ".lake" / "packages"
-        yield project / "lake-manifest.json"
+    projects = (project,) if project is not None else _recorded_projects(root)
+    for location in projects:
+        yield location / ".lake" / "build"
+        yield location / ".lake" / "config"
+        yield location / ".lake" / "packages"
+        yield location / "lake-manifest.json"
 
 
 def _project(args: list[str]) -> Path:
@@ -193,6 +197,25 @@ def run(command: str, args: list[str], env: dict[str, str], root: Path) -> int |
             _save(path, project, owned)
 
 
+def _remove_if_empty(directory: Path) -> bool:
+    try:
+        directory.rmdir()
+    except OSError as error:
+        if error.errno in (errno.ENOTEMPTY, errno.EEXIST):
+            return False
+        raise
+    return True
+
+
+def _unlink_if_unchanged(path: Path, stamp: list[int]) -> bool:
+    # The file may have changed since the walk. Recheck just before unlinking.
+    info = path.lstat()
+    if _link(info) or info.st_nlink != 1 or _stamp(info) != stamp:
+        return False
+    path.unlink()
+    return True
+
+
 def clean_project(root: Path, project: Path, apply: bool) -> None:
     path = ledger(root, project)
     _, known = read_ledger(path)
@@ -206,23 +229,16 @@ def clean_project(root: Path, project: Path, apply: bool) -> None:
         if stamp != known[name]:
             print(f"Keeping changed file {str(target)!r}")
             continue
-        if len(stamp) == 2:
+        if len(stamp) == 2:  # Directory stamps contain only device and inode.
             if not apply:
                 print(f"If empty after cleanup  {str(target)!r}")
                 continue
-            try:
-                target.rmdir()
-            except OSError as error:
-                if error.errno not in (errno.ENOTEMPTY, errno.EEXIST):
-                    raise
+            if not _remove_if_empty(target):
                 continue
         else:
-            if apply:
-                info = target.lstat()
-                if _link(info) or info.st_nlink != 1 or _stamp(info) != stamp:
-                    print(f"Keeping changed file {str(target)!r}")
-                    continue
-                target.unlink()
+            if apply and not _unlink_if_unchanged(target, stamp):
+                print(f"Keeping changed file {str(target)!r}")
+                continue
             selected += stamp[2]
         print(f"{'Removed' if apply else 'Remove'}  {str(target)!r}")
     print(

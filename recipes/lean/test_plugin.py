@@ -93,6 +93,27 @@ class LakeStorageTests(unittest.TestCase):
         self.clean("--project", str(self.project), "--apply")
         self.assertFalse(build.exists())
 
+    def test_cleanup_rechecks_files_after_the_scan_and_keeps_nonempty_parents(
+        self,
+    ) -> None:
+        build = self.project / ".lake" / "build"
+        build.mkdir(parents=True)
+        changed = build / "changed"
+        changed.touch()
+        empty = build / "empty"
+        empty.touch()
+        scanned = lake_entries(self.project)
+        record = ledger(self.root, self.project)
+        record.write_text(json.dumps(scanned), encoding="utf-8")
+        # Reproduce a file changing between the walk and the individual unlink.
+        changed.write_text("keep this")
+        with patch.object(plugin, "lake_entries", return_value=scanned):
+            output = self.clean("--project", str(self.project), "--apply")
+        self.assertIn("Keeping changed file", output)
+        self.assertEqual(changed.read_text(), "keep this")
+        self.assertFalse(empty.exists())
+        self.assertTrue(build.is_dir())
+
     def test_incomplete_scan_cannot_claim_previously_hidden_files(self) -> None:
         build = self.project / ".lake" / "build"
         build.mkdir(parents=True)

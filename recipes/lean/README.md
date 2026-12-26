@@ -151,7 +151,7 @@ Use a trusted copy of [Venv Recipes](https://github.com/Kerrigan29a/venv-recipes
 
 ```bash
 python3.14 -m venv_recipes verify-manager venv_lean4-0.4.0-py3-none-any.whl \
-  --manifest-sha256 8a0a9e0f290c4c4395bca55d6e43b0436e345df9b17420a1427712bad1eac280 \
+  --manifest-sha256 7e5b74d7e4e73a74c476fc9c8da2b5bd0954a18f7b07f0e9128786fb4fbb2c4a \
   --readme recipes/lean/README.md --requirements verified.txt
 ```
 
