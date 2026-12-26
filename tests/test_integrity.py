@@ -49,6 +49,21 @@ class IntegrityTests(unittest.TestCase):
         self.assertIn("added 'lib/site-packages/extra.pth'", message)
         self.assertEqual(sha, digest(self.baseline.read_bytes()))
 
+    def test_audit_compares_path_components_and_counts_beyond_the_sample(self) -> None:
+        sha = snapshot(self.venv, self.baseline)
+        self.launcher.unlink()
+        # A depth-first walk finishes bin/ before visiting its sibling bin-extra.
+        (self.venv / "bin-extra").touch()
+        for i in range(30):
+            (self.package / f"{i:02}").touch()
+        with self.assertRaises(ValueError) as error:
+            audit(self.venv, self.baseline, sha, workers=2)
+        lines = str(error.exception).splitlines()
+        self.assertEqual(lines[0], "Environment differs at 32 paths")
+        self.assertEqual(lines[1:3], ["removed 'bin/tool'", "added 'bin-extra'"])
+        self.assertEqual(lines[-2], "added 'lib/site-packages/27'")
+        self.assertEqual(lines[-1], "Only the first 30 differences are shown.")
+
     def test_parallel_results_are_identical_and_failures_propagate(self) -> None:
         for i in range(257):
             (self.package / str(i)).write_bytes(str(i).encode() * 1024)
