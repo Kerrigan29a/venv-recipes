@@ -39,6 +39,27 @@ class GoTests(unittest.TestCase):
 
 
 class GoStorageTests(unittest.TestCase):
+    def test_only_explicit_build_output_files_are_watched(self) -> None:
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work).resolve()
+            (root / "go.mod").touch()
+            (root / "out").mkdir()
+            module_files = [root / "go.mod", root / "go.sum"]
+            for arguments, output in (
+                (["build", "-o=app"], "app"),
+                (["build", "-v", "-o", "out/app"], "out/app"),
+                (["build", "--", "-o", "app"], None),
+                (["build", "-o", "out"], None),
+                (["build", "-o", "missing/"], None),
+                (["build", "-o"], None),
+                (["run", ".", "-o", "child"], None),
+            ):
+                with self.subTest(arguments=arguments):
+                    args = ["go", "-C", str(root), *arguments]
+                    files = watch_files("go", args, {"GOWORK": "off"})
+                    expected = [root / output] if output else []
+                    self.assertEqual(files, module_files + expected)
+
     def test_module_and_workspace_can_be_in_different_directories(self) -> None:
         with tempfile.TemporaryDirectory() as work:
             root = Path(work).resolve()

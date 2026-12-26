@@ -5,6 +5,23 @@ from __future__ import annotations
 from pathlib import Path
 
 
+def _build_output(options: list[str]) -> str | None:
+    """Recognize the first explicit output name before the end of build options."""
+    if options[0] != "build":
+        return None
+    arguments = iter(options[1:])
+    for arg in arguments:
+        if arg == "--":
+            break
+        name, sep, value = arg.partition("=")
+        if name in ("-o", "--o"):
+            output = value if sep else next(arguments, "")
+            if not output or output.endswith(("/", "\\")):
+                return None
+            return output
+    return None
+
+
 def watch_files(command: str, args: list[str], env: dict[str, str]) -> list[Path]:
     if command not in ("go", "go.exe") or len(args) < 2:
         return []
@@ -36,17 +53,9 @@ def watch_files(command: str, args: list[str], env: dict[str, str]) -> list[Path
         files.append(directory / "go.mod")
     if options[:2] == ["work", "init"]:
         files.append(directory / "go.work")
-    if options[0] == "build":
-        args_iter = iter(options[1:])
-        for arg in args_iter:
-            if arg == "--":
-                break
-            name, sep, value = arg.partition("=")
-            if name in ("-o", "--o"):
-                output = value if sep else next(args_iter, "")
-                if output and not output.endswith(("/", "\\")):
-                    target = directory / output
-                    if not target.is_dir():
-                        files.append(target)
-                break
+    output = _build_output(options)
+    if output is not None:
+        target = directory / output
+        if not target.is_dir():
+            files.append(target)
     return files

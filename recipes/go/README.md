@@ -128,7 +128,7 @@ Full cleanup erases local inventories. Uninstalling the wheel alone leaves priva
 To verify the Python wheel before installation, use a trusted copy of [Venv Recipes](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/security.md#verify-a-manager) from the matching release commit, its README and an independently approved manifest digest.
 
 ```sh
-venv-recipes verify-manager venv_go-0.4.0-py3-none-any.whl --manifest-sha256 3ca91ad5ec054dfbdb2a226c4c927f0c02e0e2f008707ea7b095a4c9b81a85a1 --readme recipes/go/README.md
+venv-recipes verify-manager venv_go-0.4.0-py3-none-any.whl --manifest-sha256 50941af42f025c4e5c8aa80b1a795f6e394e10238f81064c9c29446bd6e9314d --readme recipes/go/README.md
 ```
 
 ## TestPyPI preview
