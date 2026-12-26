@@ -4,6 +4,7 @@ import json
 import os
 import re
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 
 from scripts.catalog import (
@@ -85,12 +86,34 @@ def base_pins(before: str) -> dict[str, tuple[str, str]]:
     return pins
 
 
+def _release_candidates(
+    tag: re.Match[str] | None, promote: str
+) -> Iterator[tuple[str, Package]]:
+    """Tags select a recipe before loading code. Promotions select a declared package."""
+    seen = set()
+    for path in sorted(Path("recipes").glob("*/recipe.py")):
+        recipe = path.parent.name
+        if tag and recipe != tag["recipe"]:
+            continue
+        package = load(recipe_dir(recipe))
+        name, version = package.name, package.wheel_version
+        validate(name, version)
+        if name in seen:
+            raise ValueError(f"Multiple recipes for {name}")
+        seen.add(name)
+        if package.local_only or (promote and promote != f"{name}=={version}"):
+            continue
+        if tag and tag["version"] != version:
+            raise ValueError(f"Expected tag {recipe}-v{version}")
+        yield recipe, package
+
+
 def plan(before: str, ref: str, promote: str = "") -> list[dict[str, str]]:
     if not re.fullmatch("[0-9a-f]{40}", before):
         raise ValueError("Invalid push base")
     if promote and (before != ZERO or ref != MAIN):
         raise ValueError("Manual promotion requires the catalog on main")
-    tag = re.fullmatch(rf"refs/tags/({RECIPE})-v({VERSION})", ref)
+    tag = re.fullmatch(rf"refs/tags/(?P<recipe>{RECIPE})-v(?P<version>{VERSION})", ref)
     if ref != MAIN:
         if not tag or before != ZERO:
             raise ValueError("Expected a new recipe release tag")
@@ -101,22 +124,8 @@ def plan(before: str, ref: str, promote: str = "") -> list[dict[str, str]]:
     previous = base_pins(before)
     projects = []
     errors = []
-    seen = set()
-    for path in sorted(Path("recipes").glob("*/recipe.py")):
-        recipe = path.parent.name
-        if tag and recipe != tag[1]:
-            continue
-        package = load(recipe_dir(recipe))
+    for recipe, package in _release_candidates(tag, promote):
         name, version = package.name, package.wheel_version
-        validate(name, version)
-        if name in seen:
-            raise ValueError(f"Multiple recipes for {name}")
-        seen.add(name)
-        if package.local_only or (promote and promote != f"{name}=={version}"):
-            continue
-        if tag and tag[2] != version:
-            raise ValueError(f"Expected tag {recipe}-v{version}")
-
         _, data = render_manager(package)
         sha = digest(data)
         prior = previous.get(name)
