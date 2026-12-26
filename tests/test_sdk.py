@@ -73,7 +73,7 @@ class SDKTests(unittest.TestCase):
         approved = measure(target, (), self.root)
         installed = install(approved, self.destination, (), self.path)
         self.assertEqual(installed, approved)
-        check_installation(self.destination / "tree", installed, None)
+        check_installation(self.destination / "tree", installed)
 
     def test_bad_archive_and_unsafe_paths(self) -> None:
         cases: ExtraFiles = [

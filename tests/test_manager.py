@@ -20,6 +20,7 @@ from venv_recipes import GitHubReleases, Manager, Runtime, SDKTemplate
 from venv_recipes._commands import Commands
 from venv_recipes._download import (
     RECEIPT,
+    check_executable,
     check_installation,
     install,
 )
@@ -123,7 +124,7 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(
             set(folder.parent.iterdir()), {folder, folder.parent / "lock.json"}
         )
-        check_installation(folder, self.target, None)
+        check_installation(folder, self.target)
 
     def test_reject_download_and_decode_nothing(self) -> None:
         with patch("venv_recipes._download.archive_entries") as unpack:
@@ -257,7 +258,7 @@ class ManagerTests(unittest.TestCase):
                 # The archive's executable alias becomes a second regular file.
                 expected = len(b"License") + 2 * len(b"command") + len(b"library")
                 self.assertEqual(display.sdk_bytes, expected)
-                check_installation(folder, self.target, None, display, workers=2)
+                check_installation(folder, self.target, progress=display, workers=2)
                 self.assertEqual(display.file_bytes, display.sdk_bytes)
                 display.close()
                 optional.assert_not_called()
@@ -313,30 +314,45 @@ class ManagerTests(unittest.TestCase):
         folder = self.extract(self.target, self.file)
         (folder / "bin/tool").write_bytes(b"replacement")
         with self.assertRaisesRegex(ValueError, "command changed"):
-            check_installation(folder, self.target, "tool")
+            check_executable(folder, self.target, "tool")
         receipt = folder / RECEIPT
         doc = json.loads(receipt.read_bytes())
         doc["commands"]["tool"] = digest(b"replacement")
         receipt.write_text(json.dumps(doc))
         with self.assertRaisesRegex(ValueError, "pinned installation"):
-            check_installation(folder, self.target, "tool")
+            check_executable(folder, self.target, "tool")
+
+    def test_check_reports_an_incomplete_receipt_before_displaying_file_counts(
+        self,
+    ) -> None:
+        self.cli("use", "1.2.3", "--archive", str(self.file), "--sha256", self.sha)
+        folder = self.selection.folder(self.target)
+        path = folder / RECEIPT
+        receipt = json.loads(path.read_bytes())
+        del receipt["files"]
+        path.write_text(json.dumps(receipt))
+        # Match the local digest so the test reaches the receipt parser.
+        lock = dict(self.target.lock(), receipt_sha256=digest(path.read_bytes()))
+        (folder.parent / "lock.json").write_text(json.dumps(lock))
+        with self.assertRaisesRegex(SystemExit, "Invalid SDK receipt"):
+            self.cli("check")
 
     def test_full_check_covers_libraries_extra_files_and_redirects(self) -> None:
         folder = self.extract(self.target, self.file)
         lib = folder / "lib/runtime"
         lib.write_bytes(b"different")
-        check_installation(folder, self.target, "tool")
+        check_executable(folder, self.target, "tool")
         with self.assertRaisesRegex(ValueError, "SDK files"):
-            check_installation(folder, self.target, None)
+            check_installation(folder, self.target)
         lib.write_bytes(b"library")
         extra = folder / "extra"
         extra.touch()
         with self.assertRaisesRegex(ValueError, "SDK files"):
-            check_installation(folder, self.target, None)
+            check_installation(folder, self.target)
         extra.unlink()
         extra.symlink_to(self.file)
         with self.assertRaisesRegex(ValueError, "redirected"):
-            check_installation(folder, self.target, None)
+            check_installation(folder, self.target)
 
     def test_lock_and_state_path(self) -> None:
         sdk = self.selection.versions
@@ -425,7 +441,7 @@ class ManagerTests(unittest.TestCase):
             manager.target(tag, "1.2.3", digest(windows.read_bytes())), (), self.root
         )
         folder = self.extract(target, windows)
-        check_installation(folder, target, None)
+        check_installation(folder, target)
 
     def cli(self, *args: str) -> str:
         with (
@@ -480,7 +496,6 @@ class ManagerTests(unittest.TestCase):
         ):
             target = self.selection.launch_target("tool", Progress())
             verify.assert_called_once()
-            self.assertIsNone(verify.call_args.args[2])
             with patch.object(
                 Selection, "active", wraps=self.selection.active
             ) as active:
@@ -596,9 +611,7 @@ class ManagerTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "supplied lock"):
             self.cli("check", "--lock", str(lock))
         with self.assertRaisesRegex(ValueError, "receipt"):
-            check_installation(
-                folder, replace(self.target, receipt_sha256=None), "tool"
-            )
+            check_executable(folder, replace(self.target, receipt_sha256=None), "tool")
 
     def test_external_lock_in_parent_directory(self) -> None:
         lock = self.root / "approved.lock"
@@ -679,13 +692,13 @@ class ManagerTests(unittest.TestCase):
 
         folder = self.extract(self.target, self.file)
         with patch("venv_recipes._download.copy_hash", wraps=copy_hash) as hashes:
-            check_installation(folder, self.target, None, workers=2)
+            check_installation(folder, self.target, workers=2)
             self.assertEqual(hashes.call_count, 4)
             hashes.reset_mock()
-            check_installation(folder, self.target, "tool")
+            check_executable(folder, self.target, "tool")
             self.assertEqual(hashes.call_count, 1)
         with self.assertRaisesRegex(ValueError, "Unknown SDK command"):
-            check_installation(folder, self.target, "missing")
+            check_executable(folder, self.target, "missing")
         # A self-consistent tree digest must not excuse a mismatched command digest.
         path = folder / RECEIPT
         receipt = json.loads(path.read_bytes())
@@ -693,7 +706,7 @@ class ManagerTests(unittest.TestCase):
         path.write_text(json.dumps(receipt))
         changed = replace(self.target, receipt_sha256=digest(path.read_bytes()))
         with self.assertRaisesRegex(ValueError, "command changed"):
-            check_installation(folder, changed, None)
+            check_installation(folder, changed)
 
     def test_listing_ignores_a_checksum_outage_but_installation_fails(self) -> None:
         manager = replace(self.manager, source=replace(SOURCE, checksums="sums.txt"))

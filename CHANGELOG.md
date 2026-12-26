@@ -22,6 +22,7 @@ their own upstream versions.
 
 - Cleanup now shares the installation lock, even while the first install
   is still creating its private directory.
+- `check` reports an invalid SDK receipt when the file count is missing.
 - Editing a returned JSON release or exported settings leaves later
   lookups and recipe exports unchanged.
 - Lake leaves previously inaccessible and shared project files alone

@@ -84,7 +84,7 @@ class ReleaseLayoutTests(unittest.TestCase):
                 destination = source / "installed"
                 self.assertEqual(install(measured, destination, (), archive), measured)
                 tree = destination / "tree"
-                check_installation(tree, measured, None)
+                check_installation(tree, measured)
                 self.assertEqual(
                     (tree / "bin" / layout.command).read_bytes(), b"program"
                 )

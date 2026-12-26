@@ -11,7 +11,7 @@ import stat
 import tempfile
 import unicodedata
 from contextlib import closing, contextmanager
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import IO, Generator
 from urllib.parse import urlsplit
@@ -161,6 +161,37 @@ def check_receipt(raw: bytes, target: Target) -> None:
         raise ValueError("SDK receipt differs from the pinned installation")
 
 
+@dataclass(frozen=True)
+class _Receipt:
+    commands: dict[str, str]
+    files: int
+    tree: str
+
+
+def _read_receipt(directory: Path, target: Target) -> _Receipt:
+    with private(directory / RECEIPT).open("rb") as stream:
+        raw = bounded(stream, MIB)
+    check_receipt(raw, target)
+    info = json.loads(raw)
+    if not isinstance(info, dict) or info.get("archive") != target.sha256:
+        raise ValueError("Invalid SDK receipt")
+    commands = info.get("commands")
+    if (
+        not isinstance(commands, dict)
+        or set(commands) != set(target.executables)
+        or not all(isinstance(value, str) for value in commands.values())
+    ):
+        raise ValueError("Invalid SDK command inventory")
+    files, tree = info.get("files"), info.get("tree")
+    if (
+        type(files) is not int
+        or not 1 <= files <= MAX_ENTRIES
+        or not isinstance(tree, str)
+    ):
+        raise ValueError("Invalid SDK receipt")
+    return _Receipt(commands, files, tree)
+
+
 @contextmanager
 def _partial_file(path: Path) -> Generator[tuple[IO[bytes], int], None, None]:
     """Keep the original file open through decoding. Preserve nonempty data on failure."""
@@ -262,52 +293,51 @@ def install(
     return measured
 
 
+def _executable(directory: Path, target: Target, name: str) -> Path:
+    if name not in target.executables:
+        raise ValueError(f"Unknown SDK command: {name}")
+    path = private(directory / "bin" / target.executables[name])
+    if not path.is_file() or not os.access(path, os.X_OK):
+        raise ValueError(f"Missing SDK command: {name}")
+    return path
+
+
+def check_executable(
+    directory: Path, target: Target, command: str, progress: Progress | None = None
+) -> None:
+    """Check only the requested command on a normal launch."""
+    if progress is not None:
+        progress.version = target.version
+    receipt = _read_receipt(directory, target)
+    path = _executable(directory, target, command)
+    with path.open("rb") as stream:
+        report = byte_counter(
+            progress, "Check executable", os.fstat(stream.fileno()).st_size, defer=True
+        )
+        sha, _ = copy_hash(stream, None, MAX_TREE, report)
+    if sha.hex() != receipt.commands[command]:
+        raise ValueError(f"SDK command changed: {command}")
+
+
 def check_installation(
     directory: Path,
     target: Target,
-    command: str | None,
+    *,
     progress: Progress | None = None,
     workers: int | None = None,
 ) -> None:
-    """Check the selected executable on launch, or the complete tree on request."""
+    """Verify all commands and the entire SDK tree in a single hashing pass."""
     if progress is not None:
         progress.version = target.version
-        if command is None:
-            progress.update(CHECK_FILES)
-    with private(directory / RECEIPT).open("rb") as stream:
-        raw = bounded(stream, MIB)
-    check_receipt(raw, target)
-    info = json.loads(raw)
-    if not isinstance(info, dict) or info.get("archive") != target.sha256:
-        raise ValueError("Invalid SDK receipt")
-    commands = info.get("commands")
-    if not isinstance(commands, dict) or set(commands) != set(target.executables):
-        raise ValueError("Invalid SDK command inventory")
-    if command is not None and command not in target.executables:
-        raise ValueError(f"Unknown SDK command: {command}")
-    for name, executable in target.executables.items():
-        if command is not None and name != command:
-            continue
-        path = private(directory / "bin" / executable)
-        if not path.is_file() or not os.access(path, os.X_OK):
-            raise ValueError(f"Missing SDK command: {name}")
-        if command is not None:
-            with path.open("rb") as stream:
-                report = byte_counter(
-                    progress,
-                    "Check executable",
-                    os.fstat(stream.fileno()).st_size,
-                    defer=True,
-                )
-                sha, _ = copy_hash(stream, None, MAX_TREE, report)
-            if sha.hex() != commands[name]:
-                raise ValueError(f"SDK command changed: {name}")
-            return
+        progress.update(CHECK_FILES)
+    receipt = _read_receipt(directory, target)
+    for name in target.executables:
+        _executable(directory, target, name)
     hashes: dict[str, str] = {}
     jobs = worker_count(workers)
     checked_bytes = 0
     if progress is not None:
-        progress.update(CHECK_FILES, 0, info["files"], "files")
+        progress.update(CHECK_FILES, 0, receipt.files, "files")
     for path, mode, sha_hex, size in ordered_map(
         _hash_file, installed_paths(private(directory)), jobs
     ):
@@ -321,16 +351,16 @@ def check_installation(
             progress.update(
                 CHECK_FILES,
                 len(hashes),
-                info["files"],
+                receipt.files,
                 "files",
                 file_bytes=checked_bytes,
             )
     # The full scan already read the commands. Strip the mode marker to
     # compare their fresh digests with the independent command inventory.
     for name, executable in target.executables.items():
-        if hashes.get(f"bin/{executable}", "")[1:] != commands[name]:
+        if hashes.get(f"bin/{executable}", "")[1:] != receipt.commands[name]:
             raise ValueError(f"SDK command changed: {name}")
-    if len(hashes) != info.get("files") or fingerprint(hashes) != info.get("tree"):
+    if len(hashes) != receipt.files or fingerprint(hashes) != receipt.tree:
         raise ValueError("SDK files differ from the pinned installation")
 
 

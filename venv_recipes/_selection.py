@@ -8,7 +8,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from ._download import check_installation, install
+from ._download import check_executable, check_installation, install
 from ._progress import Progress
 from ._releases import exact_version, sha256
 from ._sdk_policy import Manager, Target
@@ -143,7 +143,7 @@ class Selection:
                     cache=self.root / "cache" / "downloads",
                 )
                 progress.extracted()
-            check_installation(self.folder(target), target, None, progress)
+            check_installation(self.folder(target), target, progress=progress)
             self._activate(target)
             progress.selected = True
             return target
@@ -168,10 +168,11 @@ class Selection:
     ) -> Target:
         if command not in target.executables:
             raise ValueError(f"{command} is unavailable for SDK {target.version}")
-        full = os.environ.get("VENV_RECIPES_VERIFY_SDK") == "1"
-        check_installation(
-            self.folder(target), target, None if full else command, progress
-        )
+        folder = self.folder(target)
+        if os.environ.get("VENV_RECIPES_VERIFY_SDK") == "1":
+            check_installation(folder, target, progress=progress)
+        else:
+            check_executable(folder, target, command, progress)
         return target
 
     def check(
@@ -183,7 +184,9 @@ class Selection:
         target = self.current()
         if locked is not None and locked != target:
             raise ValueError("Selected SDK does not match the supplied lock")
-        check_installation(self.folder(target), target, None, progress, workers)
+        check_installation(
+            self.folder(target), target, progress=progress, workers=workers
+        )
         return target
 
     def remove(self, version: str, apply: bool) -> None:
