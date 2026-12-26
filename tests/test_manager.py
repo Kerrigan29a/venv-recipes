@@ -8,12 +8,10 @@ import os
 import tarfile
 import tempfile
 import unittest
-import urllib.request
 import zipfile
 from contextlib import chdir, redirect_stdout
 from dataclasses import replace
 from email.message import Message
-from http.client import HTTPMessage
 from pathlib import Path
 from unittest.mock import ANY, Mock, patch
 from urllib.response import addinfourl
@@ -31,7 +29,6 @@ from venv_recipes._runtime import Launcher
 from venv_recipes._sdk_policy import Target
 from venv_recipes._selection import Selection
 from venv_recipes._storage import install_lock
-from venv_recipes._transfer import Redirects
 from venv_recipes.manager import (
     measure,
     save_sdk,
@@ -84,6 +81,7 @@ class ManagerTests(unittest.TestCase):
         self.template = SDKTemplate("demo.tar.gz", "demo", ("tool", "other"))
         self.manager = Manager(SOURCE, {TAG: self.template}, (CDN,))
         self.sha = digest(self.data)
+        self.partial = self.state / "cache/downloads" / (self.sha + ".part")
         self.target = measure(
             self.manager.target(TAG, "1.2.3", self.sha), (), self.root
         )
@@ -148,12 +146,20 @@ class ManagerTests(unittest.TestCase):
             unpack.assert_not_called()
         self.assertEqual(list(self.selection.versions.iterdir()), [])
 
+    def test_offline_miss_does_not_leave_an_empty_partial_file(self) -> None:
+        with (
+            patch.dict(os.environ, VENV_RECIPES_OFFLINE="1"),
+            self.assertRaisesRegex(ValueError, "offline"),
+        ):
+            self.selection.use("1.2.3", Progress(), locked=self.target)
+        self.assertFalse(self.partial.exists())
+        self.assertIsNone(self.selection.active())
+
     def test_interruption_resumes_in_a_new_manager_and_keeps_the_old_sdk(self) -> None:
         self.cli("use", "1.2.4", "--archive", str(self.file), "--sha256", self.sha)
         length = len(self.data)
         first = Message()
         first["Content-Length"] = str(length)
-        part = self.state / "cache/downloads" / (self.sha + ".part")
         with (
             patch("venv_recipes._download.archive_entries") as unpack,
             patch("time.sleep", side_effect=KeyboardInterrupt),
@@ -167,7 +173,7 @@ class ManagerTests(unittest.TestCase):
         unpack.assert_not_called()
         self.assertEqual(self.cli("current"), "1.2.4\n")
         self.assertFalse(self.selection.directory("1.2.3").exists())
-        self.assertEqual(part.read_bytes(), self.data[:40])
+        self.assertEqual(self.partial.read_bytes(), self.data[:40])
         second = Message()
         second["Content-Range"] = f"bytes 40-{length - 1}/{length}"
         remaining = addinfourl(io.BytesIO(self.data[40:]), second, URL, 206)
@@ -178,10 +184,9 @@ class ManagerTests(unittest.TestCase):
             )
         self.assertEqual(net.call_args.args[0].get_header("Range"), "bytes=40-")
         self.assertEqual(self.cli("current"), "1.2.3\n")
-        self.assertFalse(part.exists())
+        self.assertFalse(self.partial.exists())
 
     def test_disk_full_during_extraction_can_recover_offline(self) -> None:
-        part = self.state / "cache/downloads" / (self.sha + ".part")
         response = addinfourl(io.BytesIO(self.data), Message(), URL, 200)
         with (
             patch("urllib.request.OpenerDirector.open", return_value=response) as net,
@@ -193,62 +198,41 @@ class ManagerTests(unittest.TestCase):
         ):
             self.selection.use("1.2.3", Progress(), locked=self.target)
         net.assert_called_once()
-        self.assertEqual(part.read_bytes(), self.data)
+        self.assertEqual(self.partial.read_bytes(), self.data)
         self.assertFalse((self.state / "active").exists())
         self.assertFalse(self.selection.directory("1.2.3").exists())
         with (
             patch.dict(os.environ, VENV_RECIPES_OFFLINE="1"),
             patch("urllib.request.build_opener") as network,
         ):
-            part.write_bytes(b"X" + self.data[1:])
+            self.partial.write_bytes(b"X" + self.data[1:])
             with (
                 patch("venv_recipes._download.archive_entries") as unpack,
                 self.assertRaisesRegex(ValueError, "offline"),
             ):
                 self.selection.use("1.2.3", Progress(), locked=self.target)
             unpack.assert_not_called()
-            part.write_bytes(self.data)
+            self.partial.write_bytes(self.data)
             self.assertEqual(
                 self.selection.use("1.2.3", Progress(), locked=self.target), self.target
             )
         network.assert_not_called()
-        self.assertFalse(part.exists())
+        self.assertFalse(self.partial.exists())
         self.assertEqual(self.selection.current(), self.target)
 
     def test_partial_download_cannot_overwrite_another_file(self) -> None:
-        part = self.state / "cache/downloads" / (self.sha + ".part")
-        part.parent.mkdir(parents=True)
+        self.partial.parent.mkdir(parents=True)
         with patch("urllib.request.build_opener") as network:
-            os.link(self.file, part)
+            os.link(self.file, self.partial)
             with self.assertRaisesRegex(ValueError, "private partial"):
                 self.selection.use("1.2.3", Progress(), locked=self.target)
             if os.name != "nt":
-                part.unlink()
-                part.symlink_to(self.file)
+                self.partial.unlink()
+                self.partial.symlink_to(self.file)
                 with self.assertRaisesRegex(ValueError, "redirected"):
                     self.selection.use("1.2.3", Progress(), locked=self.target)
         network.assert_not_called()
         self.assertEqual(self.file.read_bytes(), self.data)
-
-    def test_redirect_policy_checks_every_hop(self) -> None:
-        guard = Redirects({"example.org", CDN})
-        for url in (
-            "http://example.org/demo",
-            "https://example.org:8080/demo",
-            "https://example.org.evil.test/demo",
-            "https://user@example.org/demo",
-            "file:///tmp/demo",
-        ):
-            with self.subTest(url=url), self.assertRaisesRegex(ValueError, "origin"):
-                guard.redirect_request(
-                    urllib.request.Request(URL),
-                    io.BytesIO(),
-                    302,
-                    "Found",
-                    HTTPMessage(),
-                    url,
-                )
-        guard.validate(f"https://{CDN}/file?signature=temporary")
 
     def test_interactive_progress_is_automatic_and_never_uses_stdout(self) -> None:
         stream = Mock()

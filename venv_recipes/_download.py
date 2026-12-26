@@ -162,6 +162,38 @@ def check_receipt(raw: bytes, target: Target) -> None:
 
 
 @contextmanager
+def _partial_file(path: Path) -> Generator[tuple[IO[bytes], int], None, None]:
+    """Keep the original file open through decoding. Preserve nonempty data on failure."""
+    flags = os.O_RDWR | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    if path.exists():
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("Expected a private partial download")
+    else:
+        flags |= os.O_CREAT | os.O_EXCL
+    extracted = False
+    opened: os.stat_result | None = None
+    try:
+        with os.fdopen(os.open(path, flags, 0o600), "r+b") as partial:
+            handle = os.fstat(partial.fileno())
+            if not (
+                stat.S_ISREG(handle.st_mode)
+                and handle.st_nlink == 1
+                and os.path.samestat(handle, path.lstat())
+            ):
+                raise ValueError("Unsafe partial download")
+            opened = handle
+            yield partial, handle.st_size
+            extracted = True
+    finally:
+        # Windows requires the handle to be closed before unlinking.
+        if opened is not None and path.exists():
+            saved = path.lstat()
+            if os.path.samestat(opened, saved) and (extracted or not saved.st_size):
+                path.unlink()
+
+
+@contextmanager
 def _archive(
     target: Target,
     hosts: tuple[str, ...],
@@ -178,44 +210,17 @@ def _archive(
     if not re.fullmatch("[0-9a-f]{64}", target.sha256):
         raise ValueError("Invalid archive SHA-256")
     path = private(cache / (target.sha256 + ".part"))
-    flags = os.O_RDWR | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
-    if path.exists():
-        info = path.lstat()
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-            raise ValueError("Expected a private partial download")
-    else:
-        flags |= os.O_CREAT | os.O_EXCL
-    # Keep one handle from validation through decoding. Never save signed URLs.
-    extracted = False
-    opened: os.stat_result | None = None
-    try:
-        with os.fdopen(os.open(path, flags, 0o600), "r+b") as partial:
-            handle = os.fstat(partial.fileno())
-            if not (
-                stat.S_ISREG(handle.st_mode)
-                and handle.st_nlink == 1
-                and os.path.samestat(handle, path.lstat())
-            ):
-                raise ValueError("Unsafe partial download")
-            opened = handle
-            # A previous process may have stopped after downloading every byte.
-            # Recheck the file before any offline reuse, regardless of its name.
-            complete = False
-            if handle.st_size:
-                report = byte_counter(progress, "Read cache", handle.st_size)
-                sha, _ = copy_hash(partial, None, MAX_SDK, report)
-                partial.seek(0)
-                complete = sha.hex() == target.sha256
-            if not complete:
-                receive(target, hosts, None, partial, progress)
-            yield partial
-            extracted = True
-    finally:
-        # Windows requires the handle to be closed before unlinking.
-        if opened is not None and path.exists():
-            saved = path.lstat()
-            if os.path.samestat(opened, saved) and (extracted or not saved.st_size):
-                path.unlink()
+    with _partial_file(path) as (partial, size):
+        # Even a complete cache hit must be authenticated before offline reuse.
+        complete = False
+        if size:
+            report = byte_counter(progress, "Read cache", size)
+            sha, _ = copy_hash(partial, None, MAX_SDK, report)
+            partial.seek(0)
+            complete = sha.hex() == target.sha256
+        if not complete:
+            receive(target, hosts, None, partial, progress)
+        yield partial
 
 
 def install(

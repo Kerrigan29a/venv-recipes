@@ -127,6 +127,61 @@ def _header(headers: Message, key: str) -> str | None:
     return values[0] if values else None
 
 
+@dataclass(frozen=True)
+class _Body:
+    """Absolute byte offsets. The exclusive end can precede the archive total."""
+
+    start: int
+    end: int | None
+    total: int | None
+    validator: str | None
+
+
+def _response_body(
+    headers: Message, status: int, *, offset: int, validator: str | None, limit: int
+) -> _Body:
+    """Check all headers before allowing a response to replace or extend a partial file."""
+    if (_header(headers, "Content-Encoding") or "identity").lower() != "identity":
+        raise ValueError("Unexpected content encoding for archive")
+    length = _header(headers, "Content-Length")
+    if length is not None and not re.fullmatch(r"[0-9]{1,16}", length):
+        raise ValueError("Invalid Content-Length")
+    size = int(length) if length is not None else None
+    encoding = _header(headers, "Transfer-Encoding")
+    if encoding is not None and (encoding.lower() != "chunked" or size is not None):
+        raise ValueError("Unexpected transfer encoding for archive")
+    span = _header(headers, "Content-Range")
+    etag = _header(headers, "ETag")
+    if status == 200 and span is None:
+        # The server may not support byte ranges, or If-Range did not match.
+        start = 0
+        validator = None
+        end = total = size
+    elif status == 206 and offset:
+        match = re.fullmatch(
+            r"bytes ([0-9]{1,16})-([0-9]{1,16})/([0-9]{1,16})", span or ""
+        )
+        if not match:
+            raise ValueError("Missing or invalid Content-Range")
+        start, last, total = map(int, match.groups())
+        end = last + 1
+        if (
+            start != offset
+            or not start < end <= total
+            or (size is not None and size != end - start)
+        ):
+            raise ValueError("Inconsistent Content-Range")
+        if validator and etag and validator != etag:
+            raise ValueError("The server changed the ETag during a partial download")
+    else:
+        raise ValueError("Unexpected download response or range")
+    if total is not None and total > limit:
+        raise ValueError("Download exceeds the size limit")
+    if etag and re.fullmatch(r'"[!#-~]{0,512}"', etag):
+        validator = etag
+    return _Body(start, end, total, validator)
+
+
 @dataclass
 class _Download:
     url: str
@@ -153,70 +208,25 @@ class _Download:
         self.dest.truncate()
         self.validator = None
 
-    def _copy(
-        self, stream: Reader, start: int, end: int | None, total: int | None
-    ) -> None:
-        position = start
+    def _copy(self, stream: Reader, body: _Body) -> None:
+        if body.start == 0:
+            self._reset()
+        self.validator = body.validator
+        position = body.start
         if self.progress is not None:
-            self.progress.transfer(start)
-        label = "Resume" if start else "Download"
-        report = byte_counter(self.progress, label, total, start=start)
+            self.progress.transfer(position)
+        label = "Resume" if position else "Download"
+        report = byte_counter(self.progress, label, body.total, start=position)
         while data := stream.read(MIB):
             position += len(data)
-            if position > self.limit or (end is not None and position > end):
+            if position > self.limit or (body.end is not None and position > body.end):
                 raise ValueError("Download exceeded the declared size or size limit")
             if self.dest.write(data) != len(data):
                 raise OSError("Incomplete write to local archive")
             if report:
                 report(position)
-        if total is not None and position != total:
-            raise IncompleteRead(b"", total - position)
-
-    def _receive(
-        self, stream: Reader, headers: Message, status: int, offset: int
-    ) -> None:
-        if (_header(headers, "Content-Encoding") or "identity").lower() != "identity":
-            raise ValueError("Unexpected content encoding for archive")
-        length = _header(headers, "Content-Length")
-        if length is not None and not re.fullmatch(r"[0-9]{1,16}", length):
-            raise ValueError("Invalid Content-Length")
-        size = int(length) if length is not None else None
-        encoding = _header(headers, "Transfer-Encoding")
-        if encoding is not None and (encoding.lower() != "chunked" or size is not None):
-            raise ValueError("Unexpected transfer encoding for archive")
-        span = _header(headers, "Content-Range")
-        etag = _header(headers, "ETag")
-        if status == 200 and span is None:
-            # The server may not support byte ranges, or If-Range did not match.
-            offset = 0
-            end = total = size
-        elif status == 206 and offset:
-            match = re.fullmatch(
-                r"bytes ([0-9]{1,16})-([0-9]{1,16})/([0-9]{1,16})", span or ""
-            )
-            if not match:
-                raise ValueError("Missing or invalid Content-Range")
-            start, last, total = map(int, match.groups())
-            end = last + 1
-            if (
-                start != offset
-                or not start < end <= total
-                or (size is not None and size != end - start)
-            ):
-                raise ValueError("Inconsistent Content-Range")
-            if self.validator and etag and self.validator != etag:
-                raise ValueError(
-                    "The server changed the ETag during a partial download"
-                )
-        else:
-            raise ValueError("Unexpected download response or range")
-        if total is not None and total > self.limit:
-            raise ValueError("Download exceeds the size limit")
-        if status == 200:
-            self._reset()
-        if etag and re.fullmatch(r'"[!#-~]{0,512}"', etag):
-            self.validator = etag
-        self._copy(stream, offset, end, total)
+        if body.total is not None and position != body.total:
+            raise IncompleteRead(b"", body.total - position)
 
     def attempt(self) -> None:
         # Always restart from the reviewed URL. A CDN redirect may have expired.
@@ -234,8 +244,14 @@ class _Download:
         try:
             with opener.open(request, timeout=self.timeout) as response:
                 self.guard.validate(response.geturl())
-                resumed = response.status == 206
-                self._receive(response, response.headers, response.status, offset)
+                body = _response_body(
+                    response.headers,
+                    response.status,
+                    offset=offset,
+                    validator=self.validator,
+                    limit=self.limit,
+                )
+                self._copy(response, body)
         except urllib.error.HTTPError as error:
             if error.code != 416 or not offset:
                 raise
@@ -248,7 +264,7 @@ class _Download:
             ) from None
         if not self._verified():
             self._reset()
-            if resumed:
+            if body.start:
                 # A stale prefix must never authorize the wrong bytes. Give a
                 # subsequent attempt a chance to obtain a clean full response.
                 raise _Restart("Resumed archive SHA-256 mismatch")
