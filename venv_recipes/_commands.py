@@ -14,7 +14,7 @@ from pathlib import Path
 from ._parallel import workers
 from ._platforms import host_key
 from ._progress import Progress
-from ._runtime import Launcher
+from ._runtime import Launcher, exit_on_interrupt
 from ._sdk_policy import Manager, Target
 from ._selection import Selection
 from ._storage import state_path
@@ -171,6 +171,7 @@ class Commands:
         else:
             raise ValueError(f"Unknown manager command: {args.action}")
 
+    @exit_on_interrupt()
     def run(self, command: str | None = None) -> int:
         try:
             if command is None:

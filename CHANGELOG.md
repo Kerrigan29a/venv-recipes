@@ -18,8 +18,16 @@ their own upstream versions.
 - Each package guide walks through the first launch, version selection,
   offline use, verification and cleanup.
 
+### Changed
+
+- The four 0.4.1 managers use `ansi-footer` 0.9.0. Python 3.9 remains
+  the minimum supported version for the managers.
+
 ### Fixed
 
+- Pressing Ctrl+C in a manager or the generator exits with status 130
+  without a Python traceback. Repeat an interrupted manager download to
+  reuse the partial archive when the server supports resuming it.
 - Cleanup now shares the installation lock, even while the first install
   is still creating its private directory.
 - `list` reports a missing archive digest in the release metadata. A separate

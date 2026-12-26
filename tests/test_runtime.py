@@ -96,6 +96,23 @@ class RuntimeTests(unittest.TestCase):
         self.clean("--all", "--apply")
         self.assertTrue(marker.exists())
 
+    def test_interrupted_cleanup_scan_releases_the_lock_and_keeps_files(self) -> None:
+        self.launcher.environment(self.root)
+        cached = self.root / "cache" / "keep"
+        cached.touch()
+        with (
+            patch(
+                "venv_recipes._runtime.preview_private_cleanup",
+                side_effect=KeyboardInterrupt,
+            ),
+            self.assertRaises(SystemExit) as stopped,
+        ):
+            self.clean("--apply")
+        self.assertEqual(stopped.exception.code, 130)
+        self.assertTrue(cached.exists())
+        self.clean("--apply")
+        self.assertFalse(cached.exists())
+
     def test_writable_cache_skips_redirects_and_shared_files(self) -> None:
         cache = self.root / "cache"
         cache.mkdir(parents=True)

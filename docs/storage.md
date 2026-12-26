@@ -10,6 +10,8 @@ The installed manager writes a partial archive to `cache/downloads/<sha256>.part
 
 For transient errors, an individual request can be retried three times after 1, 2 and 4 seconds. A longer valid [Retry-After](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3) takes precedence. If the requested wait exceeds 30 seconds the manager stops and leaves partial bytes for a later invocation. The manager validates [partial responses](https://www.rfc-editor.org/rfc/rfc9110.html#section-14.4) before appending. A full response replaces earlier bytes. A stale partial file can require a clean download. TLS errors, disallowed origins and a mismatched full archive digest stop the operation. Only a matching complete SHA-256 permits extraction.
 
+Press Ctrl+C during a download to stop the manager. It exits with status 130 and keeps the previous selection. A subsequent run can resume the transfer even if you interrupted a retry countdown. Progress settings affect only the display. Once a native tool takes over, it handles its own interrupts.
+
 The generator’s `fetch` command retries within a single invocation. Building a wheel runs offline. Persistent partial files are limited to the installed manager. Local archives supplied by the user stay untouched.
 
 ## What goes where

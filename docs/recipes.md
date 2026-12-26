@@ -88,7 +88,7 @@ ZIP and tar.gz use the standard library. To measure a tar.zst archive on Python 
 
 ## Interactive progress
 
-Managers install `ansi-footer==0.8.0` on Python 3.9 and newer. A fresh install keeps a four-step result on interactive standard error. The header identifies the upstream tool, version and platform.
+Managers install `ansi-footer==0.9.0` on Python 3.9 and newer. A fresh install keeps a four-step result on interactive standard error. The header identifies the upstream tool, version and platform.
 
 | Step | What it measures |
 |---|---|

@@ -56,6 +56,14 @@ class RecipeTests(unittest.TestCase):
             archive.writestr("demo/bin/example.exe", b"fixture")
         return path, digest(path.read_bytes())
 
+    def test_interrupted_generator_fetch_exits_with_status_130(self) -> None:
+        with (
+            patch("venv_recipes.__main__.resolve_sdks", side_effect=KeyboardInterrupt),
+            self.assertRaises(SystemExit) as stopped,
+        ):
+            self.cli("fetch", "--platform", TAG)
+        self.assertEqual(stopped.exception.code, 130)
+
     def test_build_only_produces_a_single_universal_wheel(self) -> None:
         output = self.root / "dist"
         self.assertEqual(self.cli("manager-hash"), digest(manifest(PACKAGE)))

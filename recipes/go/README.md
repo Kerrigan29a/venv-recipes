@@ -9,7 +9,7 @@ Use Python 3.9 or later. The version in the install command identifies the manag
 ```bash
 uv venv .venv
 source .venv/bin/activate
-uv pip install --only-binary=:all: venv-go==0.4.0
+uv pip install --only-binary=:all: venv-go==0.4.1
 go version
 ```
 
@@ -34,7 +34,7 @@ To choose a specific release from the start, run `venv-go use 1.27.5` after inst
 
 If `Check SHA-256` or `Check files` fails, the manager stops before running the tool.
 
-On an interactive terminal, `ansi-footer` shows progress on standard error. Redirecting standard error disables the display.
+On an interactive terminal, `ansi-footer` shows progress on standard error. Redirecting standard error disables the display. Press Ctrl+C during a download to stop with exit status 130. The previous selection stays active. Repeat the command to resume when the server supports it.
 
 ## Use the version manager
 
@@ -128,7 +128,7 @@ Full cleanup erases local inventories. Uninstalling the wheel alone leaves priva
 To verify the Python wheel before installation, use a trusted copy of [Venv Recipes](https://github.com/Kerrigan29a/venv-recipes/blob/main/docs/security.md#verify-a-manager) from the matching release commit, its README and an independently approved manifest digest.
 
 ```sh
-venv-recipes verify-manager venv_go-0.4.0-py3-none-any.whl --manifest-sha256 50941af42f025c4e5c8aa80b1a795f6e394e10238f81064c9c29446bd6e9314d --readme recipes/go/README.md
+venv-recipes verify-manager venv_go-0.4.1-py3-none-any.whl --manifest-sha256 d040d6f04f97af895e7fe1baabcef68bbe0c2055550f573c6f99d7d67e77ad1b --readme recipes/go/README.md
 ```
 
 ## TestPyPI preview
@@ -138,7 +138,7 @@ Check that this version is available on [TestPyPI](https://test.pypi.org/project
 ```bash
 uv venv .venv
 source .venv/bin/activate
-uv --no-config pip install --only-binary=:all: ansi-footer==0.8.0
-uv --no-config pip install --default-index https://test.pypi.org/simple/ --only-binary=:all: --no-deps venv-go==0.4.0
+uv --no-config pip install --only-binary=:all: ansi-footer==0.9.0
+uv --no-config pip install --default-index https://test.pypi.org/simple/ --only-binary=:all: --no-deps venv-go==0.4.1
 go version
 ```
