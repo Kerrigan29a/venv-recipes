@@ -21,7 +21,30 @@ Start with the [generator CLI](../venv_recipes/__main__.py) for `venv-recipes` c
 | What gets recorded or deleted? | [_runtime.py](../venv_recipes/_runtime.py) runs the tool, calls hooks and applies cleanup. [_storage.py](../venv_recipes/_storage.py) measures files and plans private cleanup. | [Storage tests](../tests/test_storage.py) and [runtime tests](../tests/test_runtime.py) |
 | What progress should the user see? | [_progress.py](../venv_recipes/_progress.py) tracks phases and verified results. [_terminal.py](../venv_recipes/_terminal.py) renders them with ansi-footer. | [Progress tests](../tests/test_progress.py) and [terminal tests](../tests/test_terminal.py) |
 
-Use an isolated environment. The `dev` dependency group pins Ruff, ty, mypy and the public `ansi-footer` release used by the terminal tests. The generator itself has no runtime dependency on the renderer. Use `uv lock --check` to validate the lock file before running them. The `zstd` extra enables Zstandard archive tests on Python 3.11–3.13. On Python 3.14 and later this extra installs nothing.
+## Local tasks
+
+Run `make` or `make check` with GNU Make and uv to run the static checks and tests. Make keeps development dependencies in `.venv-dev/` so you can keep a separate `.venv/` for tools. Setup runs automatically when needed.
+
+| Command | Purpose |
+| --- | --- |
+| `make setup` | Sync the locked development dependencies and Zstandard support. |
+| `make format` | Apply Ruff formatting. |
+| `make lint` | Check lint, formatting and types with Ruff, ty and mypy. |
+| `make test` | Run the engine and recipe tests with warnings treated as errors. |
+| `make review` | Show proposed catalog and wheel hash changes without writing approvals. |
+| `make build` | Build the engine wheel and source distribution in `dist/engine/`. |
+| `make manager-<name>` | Build the manager from `recipes/<name>/` in `dist/managers/`. |
+| `make managers` | Build all local manager wheels in `dist/managers/`. |
+| `make clean` | Remove `build/`, `dist/engine/`, `dist/managers/`, checker caches and project bytecode caches. |
+| `make clean-all` or `make cleanall` | Also remove `.venv-dev/`. |
+
+Manager builds refuse to overwrite existing wheels. Run `make clean` before rebuilding the same version. Both cleanup levels preserve `.venv/`, `inputs/`, other directories under `dist/` and the global uv cache. Cleanup uses the system Python and requires no setup.
+
+## Without Make
+
+The following uv commands use the default project environment, normally `.venv/`. Set `UV_PROJECT_ENVIRONMENT` to `.venv-dev` to reuse Make's environment. Run `python scripts/clean.py` or `python scripts/clean.py --all` for the same cleanup on any platform.
+
+The `dev` dependency group pins Ruff, ty, mypy and the public `ansi-footer` release used by the terminal tests. The generator itself has no runtime dependency on the renderer. Use `uv lock --check` to validate the lock file before running them. The `zstd` extra enables Zstandard archive tests on Python 3.11–3.13. On Python 3.14 and later this extra installs nothing.
 
 ```bash
 uv sync --locked --python 3.11 --extra zstd
@@ -29,7 +52,7 @@ uv run --locked ruff check .
 uv run --locked ruff format --check .
 uv run --locked ty check --error-on-warning
 uv run --locked mypy
-uv run --locked --extra zstd python -m unittest discover -s tests -v
+uv run --locked --extra zstd python -W error -m unittest discover -s tests -v
 uv build --out-dir dist/engine
 ```
 
