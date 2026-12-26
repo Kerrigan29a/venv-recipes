@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable
 from importlib import import_module
 from types import TracebackType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from ._sdk_tree import MIB
 
@@ -28,6 +28,21 @@ def size(n: int) -> str:
     if n < 1024 * MIB:
         return f"{n / MIB:.1f} MiB"
     return f"{n / (1024 * MIB):.1f} GiB"
+
+
+class Phase(NamedTuple):
+    label: str
+    total: int
+    unit: str
+
+    def continues(self, previous: Phase) -> bool:
+        """A late total fills in a counter. Replacing a known total resets it."""
+        return (
+            bool(self.unit)
+            and self.unit == previous.unit
+            and self.label == previous.label
+            and previous.total in (0, self.total)
+        )
 
 
 class Progress:
@@ -54,7 +69,7 @@ class Progress:
         self.selected = False
         self.done: tuple[tuple[str, str], ...] = ()
         self.offset: int | None = None
-        self.phase = ("", 0, "")
+        self.phase = Phase("", 0, "")
         self.current = self.width = 0
         self.file_bytes = 0
         self.sdk_bytes: int | None = None
@@ -82,7 +97,7 @@ class Progress:
         if not delay:
             self.offset = None
         partial = self.current if self.offset is not None else 0
-        total = self.phase[1] if self.offset is not None else 0
+        total = self.phase.total if self.offset is not None else 0
         self.done = ()
         message = f"Retrying in {delay:g}s" if delay else "Restarting download"
         self.update(message, partial, total, "bytes" if partial else "", retry_in=delay)
@@ -140,11 +155,11 @@ class Progress:
         if current > total:
             total = 0
         previous = self.phase
-        self.phase = (label, total, unit)
+        self.phase = Phase(label, total, unit)
         self.current = current
         self.file_bytes = file_bytes
         try:
-            if not previous[0]:
+            if not previous.label:
                 self._open()
             if self.display is not None:
                 self.display.update(self, previous, retry_in)
