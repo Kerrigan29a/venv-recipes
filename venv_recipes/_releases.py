@@ -26,14 +26,24 @@ PAGE_SIZE = 50
 MAX_PAGES = 40
 
 
+def _parse_version(tag: object, prefix: str = "") -> str | None:
+    """An upstream tag can be unrelated to the project. Preserve exact spellings."""
+    if not isinstance(tag, str) or not tag.startswith(prefix):
+        return None
+    version = tag.removeprefix(prefix)
+    if not re.fullmatch(_VERSION, version) or version.endswith("."):
+        return None
+    return version
+
+
 def exact_version(version: str) -> str:
-    if (
-        not isinstance(version, str)
-        or not re.fullmatch(_VERSION, version)
-        or version.endswith(".")
-    ):
+    if _parse_version(version) is None:
         raise ValueError("Expected an exact upstream version")
     return version
+
+
+def is_asset_name(name: str) -> bool:
+    return re.fullmatch(_FILE, name) is not None
 
 
 def sha256(value: str) -> str:
@@ -148,7 +158,7 @@ class GitHubReleases:
             raise ValueError("Invalid GitHub tag prefix")
         if self.checksums is not None and (
             self.checksums.count("{version}") > 1
-            or not re.fullmatch(_FILE, self.checksums.replace("{version}", "1"))
+            or not is_asset_name(self.checksums.replace("{version}", "1"))
         ):
             raise ValueError("Invalid release checksum filename")
 
@@ -157,7 +167,7 @@ class GitHubReleases:
         return f"https://github.com/{self.repository}/releases"
 
     def asset_url(self, version: str, filename: str) -> str:
-        if not re.fullmatch(_FILE, filename):
+        if not is_asset_name(filename):
             raise ValueError("Invalid upstream asset name")
         return (
             f"{self.url}/download/{self.tag_prefix}{exact_version(version)}/{filename}"
@@ -170,15 +180,10 @@ class GitHubReleases:
     def _parse(self, item: object) -> Release | None:
         if not isinstance(item, dict) or type(item.get("draft")) is not bool:
             raise ValueError("Invalid release metadata")
-        tag = item.get("tag_name")
-        if (
-            item["draft"]
-            or not isinstance(tag, str)
-            or not tag.startswith(self.tag_prefix)
-        ):
+        if item["draft"]:
             return None
-        version = tag.removeprefix(self.tag_prefix)
-        if not re.fullmatch(_VERSION, version) or version.endswith("."):
+        version = _parse_version(item.get("tag_name"), self.tag_prefix)
+        if version is None:
             return None
         prerelease, assets = item.get("prerelease"), item.get("assets")
         if type(prerelease) is not bool or not isinstance(assets, list):
@@ -188,7 +193,7 @@ class GitHubReleases:
             if not isinstance(asset, dict) or not isinstance(asset.get("name"), str):
                 raise ValueError("Invalid asset metadata")
             name = asset["name"]
-            if asset.get("state") != "uploaded" or not re.fullmatch(_FILE, name):
+            if asset.get("state") != "uploaded" or not is_asset_name(name):
                 continue
             if name in digests or asset.get("browser_download_url") != self.asset_url(
                 version, name
@@ -295,13 +300,13 @@ class JSONReleases:
 
     def asset_url(self, version: str, filename: str) -> str:
         prefix = self.tag_prefix + exact_version(version) + "."
-        if not re.fullmatch(_FILE, filename) or not filename.startswith(prefix):
+        if not is_asset_name(filename) or not filename.startswith(prefix):
             raise ValueError("Invalid catalog asset name for this version")
         return self.url + filename
 
     @cached_property
     def _catalog(self) -> dict[str, Release]:
-        # One snapshot per command, shared by stable selection and listing.
+        # Listing and stable selection share a snapshot for this provider instance.
         data = _metadata(self.index)
         if not isinstance(data, list) or not data or len(data) > 10000:
             raise ValueError("Invalid release catalog")
@@ -314,35 +319,38 @@ class JSONReleases:
                 or not isinstance(record.get("files"), list)
             ):
                 raise ValueError("Invalid catalog release")
-            tag = record["version"]
-            if not tag.startswith(self.tag_prefix):
-                continue
-            version = tag.removeprefix(self.tag_prefix)
-            if not re.fullmatch(_VERSION, version) or version.endswith("."):
+            version = _parse_version(record["version"], self.tag_prefix)
+            if version is None:
                 continue
             if version in result:
                 raise ValueError("Duplicate catalog version")
-            assets: dict[str, str | None] = {}
-            for item in record["files"]:
-                if not isinstance(item, dict):
-                    raise ValueError("Invalid catalog file")
-                if item.get("kind") != "archive":
-                    continue
-                name = item.get("filename")
-                if (
-                    not isinstance(name, str)
-                    or name in assets
-                    or item.get("version") != tag
-                ):
-                    raise ValueError("Duplicate or unexpected catalog asset")
-                url = self.asset_url(version, name)
-                if item.get("url", url) != url:
-                    raise ValueError("Unexpected catalog asset URL")
-                digest = item.get("sha256")
-                assets[name] = None if digest in (None, "") else sha256(digest)
+            assets = self._archive_digests(version, record["files"])
             preview = not record["stable"] or not re.fullmatch(_STABLE, version)
             result[version] = Release(version, preview, assets)
         return result
+
+    def _archive_digests(
+        self, version: str, files: list[object]
+    ) -> dict[str, str | None]:
+        assets: dict[str, str | None] = {}
+        for item in files:
+            if not isinstance(item, dict):
+                raise ValueError("Invalid catalog file")
+            if item.get("kind") != "archive":
+                continue
+            name = item.get("filename")
+            if (
+                not isinstance(name, str)
+                or name in assets
+                or item.get("version") != self.tag_prefix + version
+            ):
+                raise ValueError("Duplicate or unexpected catalog asset")
+            url = self.asset_url(version, name)
+            if item.get("url", url) != url:
+                raise ValueError("Unexpected catalog asset URL")
+            digest = item.get("sha256")
+            assets[name] = None if digest in (None, "") else sha256(digest)
+        return assets
 
     def releases(self) -> Iterator[Release]:
         yield from self._catalog.values()

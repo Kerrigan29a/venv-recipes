@@ -35,6 +35,17 @@ def catalog_item(
 
 
 class CatalogProviderTests(unittest.TestCase):
+    def test_listing_skips_unrelated_tags_but_an_invalid_request_is_an_error(
+        self,
+    ) -> None:
+        source = replace(SOURCE)
+        row = catalog_item("1.09")
+        rows = [row, {**row, "version": "other2.0"}, {**row, "version": "demo2.0-rc."}]
+        with patch("venv_recipes._releases._metadata", return_value=rows):
+            self.assertEqual([item.version for item in source.releases()], ["1.09"])
+            with self.assertRaisesRegex(ValueError, "exact upstream version"):
+                source.resolve("2.0-rc.")
+
     def test_numeric_stable_selection_shares_one_snapshot(self) -> None:
         source = replace(SOURCE)
         rows = [
